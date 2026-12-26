@@ -1,14 +1,19 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      try {
+        if (localStorage.getItem('kvolt-theme') === 'dark') document.documentElement.dataset.theme = 'dark';
+      } catch {}
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#080c0a" />
+    <meta name="theme-color" content="#FFFFFF" />
     <meta name="description" content="KVolt is an EV charging network in Andhra Pradesh and Telangana. Hyderabad is coming soon. See how a station comes online and find charging in the KVolt app." />
     <link rel="icon" type="image/png" href="./media/favicon.png" />
     <title>KVolt | EV charging for the road ahead</title>
-    <script type="module" crossorigin src="./assets/index-CpCoVnlJ.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-B4kDpBBX.css">
+    <script type="module" crossorigin src="./assets/index-DuxpDXSM.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CybFnAFH.css">
   </head>
   <body>
     <div id="root"></div>
