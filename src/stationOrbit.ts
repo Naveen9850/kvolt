@@ -15,7 +15,8 @@ export function mountStationOrbit(stage: HTMLElement, canvas: HTMLCanvasElement,
   camera.lookAt(0, 0, 0);
   const nodes = cards.map(() => { const point = new Object3D(); scene.add(point); return point; });
   const screen = new Vector3();
-  const rail = new Line(new BufferGeometry(), new LineBasicMaterial({ color: '#43745b', transparent:true, opacity:.50 }));
+  const railColor = () => getComputedStyle(stage).getPropertyValue('--orbit-rail').trim();
+  const rail = new Line(new BufferGeometry(), new LineBasicMaterial({color:railColor(), transparent:true, opacity:.50}));
   scene.add(rail);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let width = 0, height = 0, radius = 3.2;
@@ -159,6 +160,8 @@ export function mountStationOrbit(stage: HTMLElement, canvas: HTMLCanvasElement,
   canvas.addEventListener('webglcontextlost',onFallback,listener);
   document.addEventListener('visibilitychange',()=>{clock=0;request();},listener);
   reduced.addEventListener('change',request,listener);
+  const themeObserver = new MutationObserver(() => { rail.material.color.set(railColor()); request(); });
+  themeObserver.observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
   const resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe(stage);
   const viewport = new IntersectionObserver(([entry])=>{
@@ -179,6 +182,7 @@ export function mountStationOrbit(stage: HTMLElement, canvas: HTMLCanvasElement,
       events.abort();
       viewport.disconnect();
       resizeObserver.disconnect();
+      themeObserver.disconnect();
       cancelAnimationFrame(frame);
       rail.geometry.dispose();
       rail.material.dispose();

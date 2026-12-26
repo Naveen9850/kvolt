@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { StationWorld, StationWorldFallback } from './StationWorld';
 import { StationLocations } from './StationLocations';
 import { useIntro } from './useIntro';
@@ -14,6 +14,35 @@ function Arrow({ up = false }: { up?: boolean }) {
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d={up ? 'M8 14V2M4 6l4-4 4 4' : 'M4 12 12 4M5 4h7v7'} stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  );
+}
+
+function ThemeToggle() {
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+  const next = theme === 'dark' ? 'light' : 'dark';
+  const label = `Switch to ${next} mode`;
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = theme;
+    const browserColor = getComputedStyle(root).getPropertyValue('--page-bg').trim();
+    if (browserColor) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', browserColor);
+  }, [theme]);
+
+  function toggle() {
+    setTheme(next);
+    try { localStorage.setItem('kvolt-theme', next); } catch { /* The session toggle works without storage. */ }
+  }
+
+  return (
+    <button type="button" className="theme-toggle" aria-label={label} title={label} onClick={toggle}>
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65"
+        strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {theme === 'dark'
+          ? <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4" /></>
+          : <path d="M20.8 15.1A9 9 0 0 1 8.9 3.2 9 9 0 1 0 20.8 15.1Z" />}
+      </svg>
+    </button>
   );
 }
 
@@ -48,6 +77,7 @@ export function App() {
             <span>KVolt</span>
           </a>
           <a className="header-cta" href={appUrl} aria-label="Find charging in the KVolt app">Find charging <Arrow /></a>
+          <ThemeToggle />
         </nav>
       </header>
       <main id="main" tabIndex={-1}>

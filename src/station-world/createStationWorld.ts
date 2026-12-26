@@ -60,13 +60,15 @@ function disposeModel(root: Object3D) {
 }
 
 export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLElement, story: HTMLElement, signal: AbortSignal) {
+  const styles = getComputedStyle(stage);
+  const sceneColor = (name: string) => styles.getPropertyValue(`--scene-${name}`).trim();
   const renderer = new WebGLRenderer({canvas, antialias: true, powerPreference: 'high-performance'});
   const scene = new Scene();
-  const background = new Color('#101c2d');
-  const stationBlue = new Color('#101e31');
-  const bayBlue = new Color('#0a1724');
+  const background = new Color(sceneColor('sky'));
+  const stationBlue = new Color(sceneColor('station-blue'));
+  const bayBlue = new Color(sceneColor('bay-blue'));
   scene.background = background;
-  scene.fog = new FogExp2('#101b29', .012);
+  scene.fog = new FogExp2(sceneColor('fog'), .012);
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.06;
@@ -78,7 +80,7 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
   const camera = new PerspectiveCamera(entryFov, filmWidth / filmHeight, .08, 215);
   const portrait = matchMedia('(orientation: portrait)');
   const mobile = matchMedia('(max-width: 820px)');
-  const light = new DirectionalLight('#e5f3ff', 2.25);
+  const light = new DirectionalLight(sceneColor('key'), 2.25);
   light.position.set(15,11,19);
   light.target.position.set(7,0,6);
   light.castShadow = true;
@@ -86,12 +88,12 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
   light.shadow.mapSize.set(1024,1024);
   light.shadow.normalBias = .032;
   light.shadow.bias = -.00022;
-  scene.add(light, light.target, new HemisphereLight('#97b2e1','#19291f',1.22));
-  const bays = [new PointLight('#a2eed0',46,13,2), new PointLight('#eaffe9',74,14,2)];
+  scene.add(light, light.target, new HemisphereLight(sceneColor('hemi-sky'),sceneColor('hemi-ground'),1.22));
+  const bays = [new PointLight(sceneColor('bay-green'),46,13,2), new PointLight(sceneColor('bay-white'),74,14,2)];
   bays[0].position.set(10.56,3.2,4.60);
   bays[1].position.set(10.5,3.65,9.5);
   scene.add(...bays);
-  const reflected = new DirectionalLight('#bbdfff',.54);
+  const reflected = new DirectionalLight(sceneColor('reflection'),.54);
   reflected.position.set(3,4,11);
   scene.add(reflected);
 
@@ -102,14 +104,14 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
   ]);
   const line = new Mesh(
     new TubeGeometry(path, 48, .028, 8),
-    new MeshStandardMaterial({color: '#131919', roughness: .65}),
+    new MeshStandardMaterial({color: sceneColor('cable'), roughness: .65}),
   );
   line.receiveShadow = true;
   const activeWire = new Mesh(
     new TubeGeometry(path, 48, .033, 8),
-    new MeshBasicMaterial({color:'#89e9ac', transparent:true, opacity:0}),
+    new MeshBasicMaterial({color:sceneColor('charge'), transparent:true, opacity:0}),
   );
-  const tip = new Mesh(new SphereGeometry(.045,12,8), new MeshBasicMaterial({color:'#a2ecc3', transparent:true, opacity:0}));
+  const tip = new Mesh(new SphereGeometry(.045,12,8), new MeshBasicMaterial({color:sceneColor('connector'), transparent:true, opacity:0}));
   tip.position.copy(path.getPoint(1));
   const effects = new Group();
   effects.add(line, activeWire, tip);
@@ -322,12 +324,11 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
       for (const mat of (Array.isArray(obj.material) ? obj.material : [obj.material])) {
         if (!(mat instanceof MeshStandardMaterial)) continue;
         if (mat.name.startsWith('Desaturated local foliage')) {
-          const tones = ['#183324','#193629','#263c2c','#122a24'];
-          mat.color.set(tones[Number(mat.name.at(-1)) || 0]);
+          mat.color.set(sceneColor(`foliage-${Number(mat.name.at(-1)) || 0}`));
           mat.roughness = .94;
         }
         if (/concrete forecourt|approach tarmac/.test(mat.name)) {
-          mat.color.set(mat.name.includes('tarmac') ? '#8e9ca6' : '#aab6b6');
+          mat.color.set(mat.name.includes('tarmac') ? sceneColor('tarmac') : sceneColor('concrete'));
           mat.envMapIntensity = .46;
         }
       }
