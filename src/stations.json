@@ -1,0 +1,151 @@
+[
+  {
+    "slug": "bapatla",
+    "name": "Bapatla",
+    "address": "Golden Sand by the Bay Resort, Bapatla, Andhra Pradesh",
+    "city": "Bapatla",
+    "state": "Andhra Pradesh",
+    "lat": null,
+    "lng": null,
+    "googleMapsUrl": "https://maps.app.goo.gl/DZ1V7YaNhDUoFedX8",
+    "hours": "Open 24/7",
+    "access": "Public",
+    "connectors": [
+      {
+        "type": "CCS2",
+        "maxKw": 120,
+        "current": null
+      },
+      {
+        "type": "CCS2",
+        "maxKw": 120,
+        "current": null
+      }
+    ],
+    "phone": null,
+    "note": "Resort and Google Maps listing names are awaiting confirmation. Connector specifications are owner-reported and have yet to be verified in the app.",
+    "status": "Open",
+    "photo": "bapatla.webp",
+    "chargerPowerKw": null,
+    "price": null
+  },
+  {
+    "slug": "piduguralla",
+    "name": "Piduguralla",
+    "address": "Piduguralla Bypass, at Madurai Filter Coffee, Piduguralla, Andhra Pradesh",
+    "city": "Piduguralla",
+    "state": "Andhra Pradesh",
+    "lat": null,
+    "lng": null,
+    "googleMapsUrl": "https://maps.app.goo.gl/oKALj6UhmaxhGsut5",
+    "hours": "Open 24/7",
+    "access": "Public",
+    "connectors": [
+      {
+        "type": "CCS2",
+        "maxKw": 120,
+        "current": null
+      },
+      {
+        "type": "CCS2",
+        "maxKw": 120,
+        "current": null
+      }
+    ],
+    "phone": null,
+    "status": "Open",
+    "photo": "piduguralla.webp",
+    "chargerPowerKw": null,
+    "price": null
+  },
+  {
+    "slug": "kukatpally-miyapur",
+    "name": "Kukatpally–Miyapur",
+    "address": "Plot No. 21, Phase 2, Dharmareddy Colony, Hydernagar, Kukatpally, Hyderabad 500072",
+    "city": "Hyderabad",
+    "state": "Telangana",
+    "status": "Coming soon",
+    "chargerPowerKw": 6,
+    "lat": null,
+    "lng": null,
+    "googleMapsUrl": null,
+    "hours": null,
+    "access": null,
+    "connectors": [],
+    "phone": null,
+    "photo": null,
+    "price": null
+  },
+  {
+    "slug": "kachiguda",
+    "name": "Kachiguda",
+    "address": "H.No. 3-2-27, Beside Patel Delight, Nimboli Adda, Kachiguda, Hyderabad 500027",
+    "city": "Hyderabad",
+    "state": "Telangana",
+    "status": "Coming soon",
+    "chargerPowerKw": 6,
+    "lat": null,
+    "lng": null,
+    "googleMapsUrl": null,
+    "hours": null,
+    "access": null,
+    "connectors": [],
+    "phone": null,
+    "photo": null,
+    "price": null
+  },
+  {
+    "slug": "balanagar",
+    "name": "Balanagar",
+    "address": "Plot No. A21 & A22, APIE, IDA, Balanagar, Hyderabad 500037",
+    "city": "Hyderabad",
+    "state": "Telangana",
+    "status": "Coming soon",
+    "chargerPowerKw": 6,
+    "lat": null,
+    "lng": null,
+    "googleMapsUrl": null,
+    "hours": null,
+    "access": null,
+    "connectors": [],
+    "phone": null,
+    "photo": null,
+    "price": null
+  },
+  {
+    "slug": "karmanghat",
+    "name": "Karmanghat",
+    "address": "H.No. 10-4-68/5, Lingojiguda Village, Saroornagar, LB Nagar, Hyderabad 500079",
+    "city": "Hyderabad",
+    "state": "Telangana",
+    "status": "Coming soon",
+    "chargerPowerKw": 6,
+    "lat": null,
+    "lng": null,
+    "googleMapsUrl": null,
+    "hours": null,
+    "access": null,
+    "connectors": [],
+    "phone": null,
+    "photo": null,
+    "price": null
+  },
+  {
+    "slug": "khairatabad",
+    "name": "Khairatabad",
+    "address": "6-2-913/914, Shop No. 8, Progressive Towers, Khairatabad, Hyderabad 500004",
+    "city": "Hyderabad",
+    "state": "Telangana",
+    "status": "Coming soon",
+    "chargerPowerKw": 6,
+    "lat": null,
+    "lng": null,
+    "googleMapsUrl": null,
+    "hours": null,
+    "access": null,
+    "connectors": [],
+    "phone": null,
+    "photo": null,
+    "price": null
+  }
+]
