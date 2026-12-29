@@ -72,20 +72,20 @@ export function App() {
       <a className="skip-link" href="#main">Skip to content</a>
       <header className="site-header">
         <nav className="hero-nav flex items-center justify-between" aria-label="Main navigation">
-          <a className="brand" href="#top" aria-label="KVolt home">
+          <a className="brand" href="#top" aria-label="Kvolt home">
             <img src={mark} alt="" width={38} height={38} />
-            <span>KVolt</span>
+            <span>Kvolt</span>
           </a>
-          <a className="header-cta" href={appUrl} aria-label="Find charging in the KVolt app">Find charging <Arrow /></a>
+          <a className="header-cta" href={appUrl} aria-label="Find charging in the Kvolt app">Find charging <Arrow /></a>
           <ThemeToggle />
         </nav>
       </header>
       <main id="main" tabIndex={-1}>
         <div ref={storyRef} className="station-story" data-world-open={ready ? "true" : undefined}>
-          <section className="hero" data-portrait-film={film.portrait ? "" : undefined} aria-label="KVolt EV charging network">
+          <section className="hero" data-portrait-film={film.portrait ? "" : undefined} aria-label="Kvolt EV charging network">
             <div className="film-world">
               {phase === 'still' ? (
-                <img src={media(still)} alt="An EV parked under the illuminated KVolt canopy" width={width} height={height} fetchPriority="high" />
+                <img src={media(still)} alt="An EV parked under the illuminated Kvolt canopy" width={width} height={height} fetchPriority="high" />
               ) : (
                 <video
                   ref={videoRef}
@@ -97,7 +97,7 @@ export function App() {
                   playsInline
                   disablePictureInPicture
                   disableRemotePlayback
-                  aria-label="A KVolt charging station is assembled and illuminated as an electric vehicle arrives and connects"
+                  aria-label="A Kvolt charging station is assembled and illuminated as an electric vehicle arrives and connects"
                 />
               )}
             </div>
@@ -107,7 +107,7 @@ export function App() {
                 <div className="logo-intro" aria-hidden="true">
                   <span className="intro-lockup">
                     <img src={mark} alt="" width={72} height={72} fetchPriority="high" />
-                    <span>KVolt</span>
+                    <span>Kvolt</span>
                   </span>
                 </div>
                 <button className="skip-intro" onClick={skipFromButton}>Skip intro <span aria-hidden="true">↵</span></button>
@@ -122,8 +122,8 @@ export function App() {
                   </h1>
                 </div>
                 <div className="hero-meta">
-                  <p className="hero-description">Explore charging in Andhra Pradesh and Telangana with the <span className="whitespace-nowrap">KVolt app.</span> Hyderabad is coming soon.</p>
-                  <a className="action" href={appUrl} aria-label="Find charging in the KVolt app">Find charging <span className="action-icon"><Arrow /></span></a>
+                  <p className="hero-description">Explore charging in Andhra Pradesh and Telangana with the <span className="whitespace-nowrap">Kvolt app.</span> Hyderabad is coming soon.</p>
+                  <a className="action" href={appUrl} aria-label="Find charging in the Kvolt app">Find charging <span className="action-icon"><Arrow /></span></a>
                 </div>
               </div>
             )}
@@ -137,7 +137,7 @@ export function App() {
           <div className="shell">
             <div className="footer-directory">
               <div className="footer-identity">
-                <a className="brand" href="#top" aria-label="KVolt home"><img src={mark} alt="" width={38} height={38} />KVolt</a>
+                <a className="brand" href="#top" aria-label="Kvolt home"><img src={mark} alt="" width={38} height={38} />Kvolt</a>
                 <p>EV charging network in Andhra Pradesh and Telangana. Hyderabad is coming soon.</p>
               </div>
               <div id="support">

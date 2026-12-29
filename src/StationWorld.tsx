@@ -2,17 +2,17 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import './station-world/world.css';
 
 const chapters = [
-  {label: 'At the bay', title: 'Connect.', body: 'Find a KVolt station in the app. Pull into a charging bay, then follow the charger instructions to plug in.'},
-  {label: 'In the app', title: 'Recharge.', body: 'Select your connector and start a session in the KVolt app. Follow your charge from the active session.'},
-  {label: 'Back on the road', title: 'Drive Ahead.', body: 'When your session is complete, disconnect and plan your next stop on the KVolt network.'},
+  {label: 'At the bay', title: 'Connect.', body: 'Find a Kvolt station in the app. Pull into a charging bay, then follow the charger instructions to plug in.'},
+  {label: 'In the app', title: 'Recharge.', body: 'Select your connector and start a session in the Kvolt app. Follow your charge from the active session.'},
+  {label: 'Back on the road', title: 'Drive Ahead.', body: 'When your session is complete, disconnect and plan your next stop on the Kvolt network.'},
 ] as const;
 
 function RechargePhone({ appUrl }: { appUrl: string }) {
   const [mode, setMode] = useState<'units' | 'hours'>('units');
   return (
-    <aside className="recharge-phone" data-recharge-phone inert aria-label="KVolt app preview">
+    <aside className="recharge-phone" data-recharge-phone inert aria-label="Kvolt app preview">
       <div className="phone-screen">
-        <div className="phone-top"><strong>KVolt</strong><span>App preview</span></div>
+        <div className="phone-top"><strong>Kvolt</strong><span>App preview</span></div>
         <div className="phone-content">
           <h3>Connector details</h3>
           <p>Select how you want to charge in the app.</p>
@@ -66,8 +66,7 @@ export function StationWorld({ storyRef, appUrl }: { storyRef: RefObject<HTMLDiv
   return (
     <>
       <canvas className="station-webgl" ref={canvas} aria-hidden="true" />
-      <div className="station-mask-edge" aria-hidden="true" />
-      <div className="world-chapters" aria-label="The KVolt charging experience">
+      <div className="world-chapters" aria-label="The Kvolt charging experience">
         {chapters.map(({label,title,body},index) => (
           <section key={title} className="world-chapter" data-world-chapter={index} aria-labelledby={`world-chapter-${index}`} inert>
             <p className="world-kicker">{label}</p>
@@ -98,10 +97,10 @@ export function StationWorldFallback() {
     return () => observer.disconnect();
   }, []);
   return (
-    <section className="world-summary shell" aria-label="The KVolt charging experience">
+    <section className="world-summary shell" aria-label="The Kvolt charging experience">
       <picture className="world-reduced-poster">
         <source media="(prefers-reduced-motion: reduce)" srcSet={media('reduced-poster.webp')} />
-        <img ref={poster} alt="KVolt charging canopy and dispenser after dark" loading="lazy" decoding="async" width={1280} height={725} />
+        <img ref={poster} alt="Kvolt charging canopy and dispenser after dark" loading="lazy" decoding="async" width={1280} height={725} />
       </picture>
       {chapters.map(({title,body}) => <div key={title}><h2>{title}</h2><p>{body}</p></div>)}
     </section>

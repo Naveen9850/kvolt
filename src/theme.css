@@ -91,20 +91,7 @@
   --phone-start-text: #0a170a;
   --phone-start-hover: #dbf5c8;
   --mask-solid: #000;
-  --mask-rim-soft: #8adbb964;
-  --mask-rim: #a9ecc98c;
-  --mask-bloom: #9ee8bd;
 
-  --scene-sky: #101c2d;
-  --scene-station-blue: #101e31;
-  --scene-bay-blue: #0a1724;
-  --scene-fog: #101b29;
-  --scene-key: #e5f3ff;
-  --scene-hemi-sky: #97b2e1;
-  --scene-hemi-ground: #19291f;
-  --scene-bay-green: #a2eed0;
-  --scene-bay-white: #eaffe9;
-  --scene-reflection: #bbdfff;
   --scene-cable: #131919;
   --scene-charge: #89e9ac;
   --scene-connector: #a2ecc3;
@@ -112,8 +99,6 @@
   --scene-foliage-1: #193629;
   --scene-foliage-2: #263c2c;
   --scene-foliage-3: #122a24;
-  --scene-tarmac: #8e9ca6;
-  --scene-concrete: #aab6b6;
 }
 
 :root[data-theme="light"] {

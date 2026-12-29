@@ -38,7 +38,7 @@ function StationDetails({ station, appUrl }: { station: Station; appUrl: string 
       {station.note && <p className="station-panel-note">{station.note}</p>}
       {open && <div className="station-panel-actions">
         {map && <a href={map} aria-label={`Directions to ${station.name}`}>Directions <span aria-hidden="true">↗</span></a>}
-        <a href={appUrl}>Open KVolt app <span aria-hidden="true">↗</span></a>
+        <a href={appUrl}>Open Kvolt app <span aria-hidden="true">↗</span></a>
       </div>}
     </>
   );

@@ -127,7 +127,6 @@
 }
 /* The canvas is already rendered underneath. Only its aperture moves during the handoff. */
 .hero-scrub-line { display: block; }
-.station-mask-edge { display: none; position: absolute; inset: 0; pointer-events: none; }
 .station-story[data-world="active"][data-world-open="true"] .hero[data-handoff="mask"] .station-webgl {
   opacity: 1;
   mask-image: radial-gradient(circle at var(--reveal-x) var(--reveal-y),
@@ -135,33 +134,6 @@
 }
 .station-story[data-world="active"][data-world-open="true"] .hero[data-handoff="world"] .station-webgl { opacity: 1; }
 .station-story[data-world="active"][data-world-open="true"] .hero[data-handoff="world"] .film-world { visibility: hidden; }
-
-.station-story[data-world="active"][data-world-open="true"] .hero[data-handoff="mask"] .film-world {
-  transform-origin: var(--reveal-x) var(--reveal-y);
-  transform: scale(var(--film-scale));
-  filter: brightness(var(--film-brightness));
-}
-
-.station-story[data-world="active"][data-world-open="true"] .hero[data-handoff="mask"] .station-mask-edge {
-  display: block;
-  z-index: 1;
-  opacity: var(--edge-alpha);
-  background: radial-gradient(circle at var(--reveal-x) var(--reveal-y),
-    transparent max(0px,calc(var(--reveal-radius) - 2px)),
-    var(--mask-rim-soft) max(0px,calc(var(--reveal-radius) - .6px)),
-    var(--mask-rim) var(--reveal-radius),
-    transparent calc(var(--reveal-radius) + 1.8px));
-}
-.station-mask-edge::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  opacity: var(--edge-bloom);
-  mask-image: radial-gradient(ellipse 95px 70px at var(--canopy-x) var(--canopy-y), var(--mask-solid), transparent);
-  background: radial-gradient(circle at var(--reveal-x) var(--reveal-y),
-    transparent max(0px,calc(var(--reveal-radius) - 12px)), var(--mask-bloom)  var(--reveal-radius),
-    transparent calc(var(--reveal-radius) + 12px));
-}
 
 .station-story[data-world="active"] .hero-scrub-line { transform: translateY(calc(var(--film-title-exit, 0) * 113%)); }
 .station-story[data-world="active"] .hero-description {
