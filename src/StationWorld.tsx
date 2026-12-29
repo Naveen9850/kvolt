@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { createStationTimeline } from './station-world/stationTimeline';
 import './station-world/world.css';
 
 const chapters = [
@@ -29,12 +30,39 @@ function RechargePhone({ appUrl }: { appUrl: string }) {
   );
 }
 
-export function StationWorld({ storyRef, appUrl, enabled }: {
+type WorldStatus = 'loading' | 'active' | 'recovering' | 'fallback';
+const fallbackFrames = ['connect', 'recharge', 'drive'] as const;
+
+export function StationWorld({ storyRef, appUrl, enabled, ready }: {
   storyRef: RefObject<HTMLDivElement | null>;
   appUrl: string;
   enabled: boolean;
+  ready: boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const progress = useRef(0);
+  const seek = useRef<((value: number) => void) | undefined>(undefined);
+  const [status, setStatus] = useState<WorldStatus>('loading');
+  const [retry, setRetry] = useState(0);
+  const [canRetry, setCanRetry] = useState(false);
+  const [showLoading, setShowLoading] = useState(false);
+
+  useLayoutEffect(() => {
+    const stage = canvas.current?.closest<HTMLElement>('.hero');
+    const story = stage?.closest<HTMLElement>('.station-story');
+    if (!ready || !story || !stage) return;
+    return createStationTimeline(stage, story, (value) => {
+      progress.current = value;
+      seek.current?.(value);
+    });
+  }, [storyRef, ready]);
+
+  useEffect(() => {
+    if (!ready || status !== 'loading') return;
+    const timer = window.setTimeout(() => setShowLoading(true), 400);
+    return () => clearTimeout(timer);
+  }, [ready, status]);
+
   useEffect(() => {
     const element = canvas.current;
     const story = storyRef.current;
@@ -42,34 +70,103 @@ export function StationWorld({ storyRef, appUrl, enabled }: {
     if (!enabled || !element || !story || !stage) return;
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
     const connection = (navigator as Navigator & {connection?: {saveData?: boolean; effectiveType?: string}}).connection;
-    let timer: number;
+    let deadline: number | undefined;
     let controller: AbortController | undefined;
+    let run = 0;
+
+    function report(next: WorldStatus, reason: string, retryable = false) {
+      story!.dataset.world = next;
+      story!.dataset.worldReason = reason;
+      performance.mark(`kvolt:world:${reason}`);
+      setStatus(next);
+      setCanRetry(retryable);
+      if (next !== 'loading') setShowLoading(false);
+    }
 
     function configure() {
-      clearTimeout(timer);
+      const id = ++run;
+      clearTimeout(deadline);
       controller?.abort();
-      if (motion.matches || connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType ?? '')) return;
+      seek.current = undefined;
+      if (motion.matches || connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType ?? '')) {
+        report('fallback', motion.matches ? 'reduced-motion' : 'data-saver');
+        return;
+      }
       const attempt = new AbortController();
       controller = attempt;
-      timer = window.setTimeout(() => {
-        void import('./station-world/createStationWorld').then(({createStationWorld}) => {
-          if (!attempt.signal.aborted) return createStationWorld(element!,stage!,story!,attempt.signal);
-        }).catch(() => {
-          if (!attempt.signal.aborted) delete story!.dataset.world;
+      const current = () => id === run && !attempt.signal.aborted;
+      report('loading', 'loading');
+      function timeout() {
+        if (!current()) return;
+        if (document.hidden) {
+          deadline = window.setTimeout(timeout, 4000);
+          return;
+        }
+        console.warn('[Kvolt 3D] Initialization timed out. Showing the charging walkthrough.');
+        attempt.abort();
+        seek.current = undefined;
+        report('fallback', 'timeout', true);
+      }
+      deadline = window.setTimeout(timeout, 16000);
+
+      function fail(error: unknown, reason: string) {
+        if (!current()) return;
+        clearTimeout(deadline);
+        console.warn(`[Kvolt 3D] ${reason}. Showing the charging walkthrough.`, error);
+        attempt.abort();
+        seek.current = undefined;
+        report('fallback', reason, true);
+      }
+
+      void import('./station-world/createStationWorld').then(async ({createStationWorld}) => {
+        if (!current()) return;
+        const update = await createStationWorld(element!,stage!,story!,attempt.signal, {
+          progress: () => progress.current,
+          ready: () => {
+            if (!current()) return;
+            const restored = story!.dataset.world === 'recovering' || story!.dataset.worldReason === 'restore-timeout';
+            clearTimeout(deadline);
+            report('active', restored ? 'context-restored' : 'first-frame');
+          },
+          lost: () => {
+            if (!current()) return;
+            clearTimeout(deadline);
+            report('recovering', 'context-lost');
+            deadline = window.setTimeout(() => {
+              if (current()) report('fallback', 'restore-timeout', true);
+            }, 4000);
+          },
+          failed: (error) => fail(error, 'render-failed'),
         });
-      }, 450);
+        if (current() && update) {
+          seek.current = update;
+          update(progress.current);
+        }
+      }).catch((error) => fail(error, 'init-failed'));
     }
     configure();
     motion.addEventListener('change',configure);
     return () => {
-      clearTimeout(timer);
+      run++;
+      clearTimeout(deadline);
       controller?.abort();
+      seek.current = undefined;
       motion.removeEventListener('change',configure);
     };
-  },[storyRef, enabled]);
+  },[storyRef, enabled, retry]);
   return (
     <>
-      <canvas className="station-webgl" ref={canvas} aria-hidden="true" />
+      {ready && (
+        <div className="station-fallback" aria-hidden="true">
+          {fallbackFrames.map((frame, index) => (
+            <picture className="station-fallback-frame" data-frame={index} key={frame}>
+              <source media="(orientation: portrait)" srcSet={media(`walkthrough-${frame}-portrait.webp`)} />
+              <img src={media(`walkthrough-${frame}-wide.webp`)} alt="" decoding="async" fetchPriority="low" />
+            </picture>
+          ))}
+        </div>
+      )}
+      <canvas key={retry} className="station-webgl" ref={canvas} aria-hidden="true" />
       <div className="world-chapters" aria-label="The Kvolt charging experience">
         {chapters.map(({label,title,body},index) => (
           <section key={title} className="world-chapter" data-world-chapter={index} aria-labelledby={`world-chapter-${index}`} inert>
@@ -81,33 +178,14 @@ export function StationWorld({ storyRef, appUrl, enabled }: {
         ))}
         <RechargePhone appUrl={appUrl} />
       </div>
+      {ready && ((status === 'loading' && showLoading) || status === 'recovering' || canRetry) && (
+        <div className="world-status">
+          <span role="status">{status === 'loading' ? 'Loading the 3D station…'
+            : status === 'recovering' ? 'Restoring 3D view…' : 'Showing the station walkthrough'}</span>
+          {canRetry && <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry 3D</button>}
+        </div>
+      )}
     </>
-  );
-}
-
-export function StationWorldFallback() {
-  const poster = useRef<HTMLImageElement>(null);
-  useEffect(() => {
-    const element = poster.current;
-    if (!element || !matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) {
-        element.dataset.visible = 'true';
-        observer.disconnect();
-      }
-    }, {threshold:.12});
-    element.dataset.visible = 'false';
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return (
-    <section className="world-summary shell" aria-label="The Kvolt charging experience">
-      <picture className="world-reduced-poster">
-        <source media="(prefers-reduced-motion: reduce)" srcSet={media('reduced-poster.webp')} />
-        <img ref={poster} alt="Kvolt charging canopy and dispenser after dark" loading="lazy" decoding="async" width={1280} height={725} />
-      </picture>
-      {chapters.map(({title,body}) => <div key={title}><h2>{title}</h2><p>{body}</p></div>)}
-    </section>
   );
 }
 

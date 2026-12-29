@@ -14,17 +14,12 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { PMREMGenerator, type Object3D, type Material, Texture } from 'three';
-import { gsap } from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { createChapterReveals } from './chapterReveals';
+import { clamp, driveStart, ramp, stationProgress } from './stationTimeline';
 import { createPullback, smoothCarNormals, stationPixelRatio } from './wideShot';
 import decoder from 'three/examples/jsm/libs/draco/gltf/draco_decoder.wasm?url';
 import wrapper from 'three/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js?url';
 
 const media = (path: string) => `${import.meta.env.BASE_URL}media/${path}`;
-export const clamp = (n: number) => Math.min(1, Math.max(0, n));
-export const ease = (n: number) => { const t = clamp(n); return t * t * (3 - 2 * t); };
-export const ramp = (time: number, start: number, end: number) => ease((time - start) / (end - start));
 const mix = (a: number,b: number,t: number) => a + (b-a)*t;
 const filmWidth = 3392;
 const filmHeight = 1920;
@@ -40,7 +35,6 @@ const entryRotation = new Quaternion().setFromRotationMatrix(new Matrix4().makeB
   fromBlender(.706096,-.705229,-.063875),
 ));
 const entry = fromBlender(17.503269,-17.902066,.95);
-const driveStart = .738;
 const foliageDetailEnd = .19;
 const cameraStops = [
   { at: .105, position: entry, target: new Vector3(), fov: entryFov, key: 2.25, glow: .34 },
@@ -176,7 +170,15 @@ function disposeModel(root: Object3D) {
   for (const texture of textures) texture.dispose();
 }
 
-export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLElement, story: HTMLElement, signal: AbortSignal) {
+type WorldHooks = {
+  progress: () => number;
+  ready: () => void;
+  lost: () => void;
+  failed: (error: unknown) => void;
+};
+
+export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLElement, story: HTMLElement, signal: AbortSignal, hooks: WorldHooks) {
+  const startedAt = performance.now();
   const styles = getComputedStyle(stage);
   const sceneColor = (name: string) => styles.getPropertyValue(`--scene-${name}`).trim();
   const renderer = new WebGLRenderer({canvas, antialias: true, powerPreference: 'high-performance'});
@@ -324,7 +326,10 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
   const draco = new DRACOLoader().setDecoderPath({js: wrapper, wasm: decoder});
   draco.setWorkerLimit(2);
   const stationLoader = new GLTFLoader().setDRACOLoader(draco);
-  const pmrem = new PMREMGenerator(renderer);
+  let pmrem = new PMREMGenerator(renderer);
+  let reflectionSource: Texture | undefined;
+  let reflectionDirty = false;
+  const reflectionMaterials: MeshStandardMaterial[] = [];
   let backgroundTarget: ReturnType<PMREMGenerator['fromEquirectangular']> | undefined;
   let model: Object3D | undefined;
   let foliage: Object3D | undefined;
@@ -335,10 +340,11 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
   let ridge: MeshStandardMaterial | undefined;
   let observer: ResizeObserver | undefined;
   let view: IntersectionObserver | undefined;
-  let trigger: ScrollTrigger | undefined;
-  let scrub: gsap.core.Tween | undefined;
   let pending = 0;
   let dead = false;
+  let initialized = false;
+  let contextLost = false;
+  let presented = false;
   let inView = true;
   let width = 0;
   let height = 0;
@@ -354,8 +360,6 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
   let fastFrames = 0;
   let lastQualityChange = 0;
   let lastRenderMode: 'hdr-bloom' | 'hdr' | 'native' | undefined;
-  const copy = stage.querySelector<HTMLElement>('.hero-copy');
-  const chapters = createChapterReveals(stage);
   const aimCamera = new PerspectiveCamera();
   const rotations = cameraStops.map((stop,index) => {
     if (!index) return entryRotation;
@@ -466,15 +470,31 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     for (const [property,value] of Object.entries(values)) stage.style.setProperty(property,value);
   }
 
+  function prepareReflections() {
+    if (reflectionDirty && reflectionSource) {
+      reflectionDirty = false;
+      backgroundTarget?.dispose();
+      backgroundTarget = pmrem.fromEquirectangular(reflectionSource);
+      scene.environment = backgroundTarget.texture;
+      scene.environmentIntensity = .34;
+      scene.environmentRotation.y = 2.06;
+      for (const mat of reflectionMaterials) {
+        mat.envMap = backgroundTarget.texture;
+        mat.envMapRotation.copy(scene.environmentRotation);
+      }
+    }
+  }
+
   function draw(now = performance.now()) {
     pending = 0;
-    if (dead || !inView || document.hidden) return;
+    if (dead || contextLost || !inView || document.hidden) return;
+    prepareReflections();
     const w = stage.clientWidth, h = stage.clientHeight;
     if (!w || !h) return;
     const open = story.dataset.worldOpen === 'true';
-    const revealLength = mobile.matches ? .80/3.20 : 1.20/3.60;
-    const revealProgress = open ? clamp(current/revealLength) : 0;
-    const p = open ? .105 + .895 * clamp((current-revealLength)/(1-revealLength)) : 0;
+    const { reveal, camera: cameraProgress } = stationProgress(current, mobile.matches);
+    const revealProgress = open ? reveal : 0;
+    const p = open ? cameraProgress : 0;
     const wide = p >= driveStart;
     const visible = revealProgress > .29;
     const settled = settleTimer === 0;
@@ -544,19 +564,31 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     stage.dataset.renderSamples = String(renderMode === 'native' ? nativeMultisampling : hdrMultisampling);
     stage.dataset.drawCalls = String(renderer.info.render.calls);
     stage.dataset.worldTriangles = String(renderer.info.render.triangles);
+    if (!presented) {
+      presented = true;
+      stage.dataset.worldInitMs = String(Math.round(performance.now() - startedAt));
+      stage.dataset.worldTextures = String(renderer.info.memory.textures);
+      stage.dataset.worldGeometries = String(renderer.info.memory.geometries);
+      hooks.ready();
+    }
+  }
+
+  function renderFrame(now?: number) {
+    try { draw(now); }
+    catch (error) { cleanup(); hooks.failed(error); }
   }
 
   function requestDraw() {
-    if (!dead && !pending && inView && !document.hidden) pending = requestAnimationFrame(draw);
+    if (initialized && !dead && !contextLost && !pending && inView && !document.hidden) {
+      pending = requestAnimationFrame(renderFrame);
+    }
   }
 
   function seek(progress: number) {
     const moving = progress !== current;
     current = progress;
-    const revealLength = mobile.matches ? .80/3.20 : 1.20/3.60;
     const open = story.dataset.worldOpen === 'true';
-    const reveal = open ? clamp(progress/revealLength) : 0;
-    const p = open ? .105 + .895*clamp((progress-revealLength)/(1-revealLength)) : 0;
+    const reveal = open ? stationProgress(progress, mobile.matches).reveal : 0;
     if (reveal > .29 && moving) {
       clearTimeout(settleTimer);
       settleTimer = window.setTimeout(() => {
@@ -567,71 +599,113 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
         requestDraw();
       }, 220);
     }
-    const introCopy = stage.querySelector<HTMLElement>('.hero-copy') ?? copy;
-    stage.style.setProperty('--film-action-exit', String(ramp(reveal,0,.17)));
-    stage.style.setProperty('--film-detail-exit', String(ramp(reveal,.035,.20)));
-    stage.style.setProperty('--film-title-exit', String(ramp(reveal,.078,.276)));
-    if (introCopy) introCopy.inert = reveal > .15;
-    stage.style.setProperty('--drive-scrim-lift', String(Math.max(.18 * ramp(reveal,.76,1), .43 * ramp(p,driveStart,.93))));
-    const chapter = p < .143 ? -1 : p < .414 ? 0 : p < driveStart ? 1 : 2;
-    chapters.show(open ? chapter : -1);
     requestDraw();
   }
 
-  function onContextLost(event: Event) { event.preventDefault(); cleanup(); }
+  function onContextLost(event: Event) {
+    event.preventDefault();
+    contextLost = true;
+    presented = false;
+    cancelAnimationFrame(pending);
+    pending = 0;
+    hooks.lost();
+  }
+
+  function onContextRestored() {
+    contextLost = false;
+    lastRendered = -1;
+    if (reflectionSource) {
+      pmrem.dispose();
+      pmrem = new PMREMGenerator(renderer);
+      reflectionDirty = true;
+    }
+    renderer.shadowMap.needsUpdate = true;
+    requestDraw();
+  }
+
   function cleanup() {
     if (dead) return;
     dead = true;
     observer?.disconnect();
     view?.disconnect();
-    trigger?.kill();
-    scrub?.kill();
     cancelAnimationFrame(pending);
     clearTimeout(settleTimer);
     document.removeEventListener('visibilitychange',requestDraw);
     window.visualViewport?.removeEventListener('resize', requestDraw);
     canvas.removeEventListener('webglcontextlost',onContextLost);
+    canvas.removeEventListener('webglcontextrestored',onContextRestored);
+    signal.removeEventListener('abort', cleanup);
+    draco.dispose();
     if (model) disposeModel(model);
     disposeModel(effects);
     disposeModel(sky);
-    chapters.dispose();
     backgroundTarget?.dispose();
+    reflectionSource?.dispose();
     pmrem.dispose();
     light.shadow.map?.dispose();
     bloom?.dispose();
     output?.dispose();
     composer?.dispose();
     renderer.dispose();
-    delete story.dataset.world;
     delete stage.dataset.handoff;
     delete stage.dataset.revealProgress;
     delete stage.dataset.renderScale;
     delete stage.dataset.renderMode;
     delete stage.dataset.renderSamples;
-    stage.style.removeProperty('--drive-scrim-lift');
-    const introCopy = stage.querySelector<HTMLElement>('.hero-copy');
-    if (introCopy) introCopy.inert = false;
+  }
+
+  async function loadStation(path: string) {
+    const url = media(`station-world/${path}`);
+    const response = await fetch(url, { signal });
+    if (!response.ok) throw new Error(`Station asset returned HTTP ${response.status} (${path})`);
+    const bytes = await response.arrayBuffer();
+    stage.dataset.worldAssetMs = String(Math.round(performance.now() - startedAt));
+    if (signal.aborted) throw signal.reason;
+    const startDecode = performance.now();
+    const result = await stationLoader.parseAsync(bytes, url.slice(0, url.lastIndexOf('/') + 1));
+    if (!dead) stage.dataset.worldDecodeMs = String(Math.round(performance.now() - startDecode));
+    return result;
+  }
+
+  function loadReflection() {
+    return new Promise<Texture | undefined>((resolve) => {
+      let closed = false;
+      const finish = (texture?: Texture) => {
+        if (closed) { texture?.dispose(); return; }
+        closed = true;
+        clearTimeout(timer);
+        signal.removeEventListener('abort', abort);
+        resolve(texture);
+      };
+      const abort = () => finish();
+      const timer = window.setTimeout(abort, 2200);
+      signal.addEventListener('abort', abort, { once: true });
+      new EXRLoader().loadAsync(media('station-world/night-reflections.exr')).then(finish, abort);
+    });
   }
 
   signal.addEventListener('abort',cleanup,{once:true});
+  canvas.addEventListener('webglcontextlost',onContextLost);
+  canvas.addEventListener('webglcontextrestored',onContextRestored);
   try {
+    const reflectionTask = loadReflection().then((texture) => {
+      if (dead) texture?.dispose();
+      else reflectionSource = texture;
+    });
     let compactModel = mobile.matches;
-    const stationTask = stationLoader.loadAsync(media(compactModel
-      ? 'station-world/kvolt-station-mobile.glb' : 'station-world/kvolt-station.glb')).catch((error) => {
+    const station = await loadStation(compactModel ? 'kvolt-station-mobile.glb' : 'kvolt-station.glb').catch((error) => {
       if (!compactModel || dead) throw error;
       compactModel = false;
-      return stationLoader.loadAsync(media('station-world/kvolt-station.glb'));
+      console.warn('[Kvolt 3D] Mobile model failed; loading the shared model.', error);
+      return loadStation('kvolt-station.glb');
     });
-    const [station, hdr] = await Promise.all([
-      stationTask,
-      new EXRLoader().loadAsync(media('station-world/night-reflections.exr')).catch(() => undefined),
-    ]);
     if (dead) {
       disposeModel(station.scene);
-      hdr?.dispose();
-      return cleanup;
+      return;
     }
     model = station.scene;
+    await reflectionTask;
+    if (dead) return;
     foliage = model.getObjectByName('Plants');
     const calibrated = new Set<Material>();
     const anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -725,45 +799,28 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
             mat.roughness = .29;
             break;
         }
+        if (mat.envMapIntensity !== 1) reflectionMaterials.push(mat);
       }
     });
     smoothCarNormals(model);
     fitHeadlamps(model);
     addCanopyLights(model);
     scene.add(model);
-    if (hdr) {
-      backgroundTarget = pmrem.fromEquirectangular(hdr);
-      scene.environment = backgroundTarget.texture;
-      scene.environmentIntensity = .34;
-      scene.environmentRotation.y = 2.06;
-      for (const mat of calibrated) {
-        if (mat instanceof MeshStandardMaterial && mat.envMapIntensity !== 1) {
-          mat.envMap = backgroundTarget.texture;
-          mat.envMapRotation.copy(scene.environmentRotation);
-        }
-      }
-      hdr.dispose();
-    }
+    reflectionDirty = Boolean(reflectionSource);
     camera.position.copy(entry);
     camera.quaternion.copy(entryRotation);
-    await renderer.compileAsync(scene,camera);
-    if (dead) return cleanup;
-    draw();
-    gsap.registerPlugin(ScrollTrigger);
-    story.dataset.world = 'active';
-    const scroll = {progress:0};
-    scrub = gsap.to(scroll, {
-      progress:1, duration:1, ease:'none', paused:true,
-      onUpdate: () => seek(scroll.progress),
-    });
-    trigger = ScrollTrigger.create({
-      trigger: story, start:'top top', end:'bottom bottom',
-      scrub:true, animation:scrub,
-      onRefresh: ({progress}) => seek(progress),
-    });
-    observer = new ResizeObserver(() => {trigger?.refresh();requestDraw();});
+    const startCompile = performance.now();
+    if (!contextLost) {
+      prepareReflections();
+      renderer.compile(scene,camera);
+    }
+    stage.dataset.worldCompileMs = String(Math.round(performance.now() - startCompile));
+    initialized = true;
+    current = hooks.progress();
+    renderFrame();
+    if (dead) return;
+    observer = new ResizeObserver(() => requestDraw());
     observer.observe(stage);
-    observer.observe(story);
     view = new IntersectionObserver(([entry]) => {
       inView=entry.isIntersecting;
       if(inView) requestDraw();
@@ -771,8 +828,6 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     view.observe(story);
     document.addEventListener('visibilitychange',requestDraw);
     window.visualViewport?.addEventListener('resize', requestDraw);
-    canvas.addEventListener('webglcontextlost',onContextLost);
-    seek(trigger.progress);
     if (foliage && !compactModel) {
       const originalMaterials = new Map([...calibrated].map((mat) => [mat.name, mat]));
       foliageTask = stationLoader.loadAsync(media('station-world/foliage-wide.glb')).then(({scene: detail}) => {
@@ -797,7 +852,7 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
         requestDraw();
       }).catch(() => { /* The full-detail foliage remains a valid fallback. */ }).finally(() => draco.dispose());
     }
-    return cleanup;
+    return seek;
   } catch (error) {
     cleanup();
     throw error;

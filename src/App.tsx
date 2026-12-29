@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { StationWorld, StationWorldFallback } from './StationWorld';
+import { StationWorld } from './StationWorld';
 import { StationLocations } from './StationLocations';
 import { useIntro } from './useIntro';
 
@@ -59,9 +59,10 @@ export function App() {
     return { video: 'station-intro.mp4?v=2x', still: 'station-intro-final.webp?v=2x', width: 1696, height: 960, portrait: false };
   });
   const { video, still, width, height } = film;
+  const [desktopIntro] = useState(() => !matchMedia('(max-width: 820px)').matches);
   const { phase, videoRef, skip } = useIntro(film.portrait ? .5 : 1.085);
   const ready = phase === 'hold' || phase === 'still';
-  const worldEnabled = ready || (phase === 'playing' && !matchMedia('(max-width: 820px)').matches);
+  const worldEnabled = ready || (phase === 'playing' && desktopIntro);
 
   function skipFromButton() {
     skip();
@@ -103,7 +104,7 @@ export function App() {
                 />
               )}
             </div>
-            <StationWorld storyRef={storyRef} appUrl={appUrl} enabled={worldEnabled} />
+            <StationWorld storyRef={storyRef} appUrl={appUrl} enabled={worldEnabled} ready={ready} />
             {!ready && (
               <>
                 <div className="logo-intro" aria-hidden="true">
@@ -130,7 +131,6 @@ export function App() {
               </div>
             )}
           </section>
-          {ready && <StationWorldFallback />}
         </div>
         {ready && <StationLocations appUrl={appUrl} />}
       </main>
