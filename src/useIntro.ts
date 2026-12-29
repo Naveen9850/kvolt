@@ -22,7 +22,7 @@ function shouldAutoplay() {
   }
 }
 
-export function useIntro() {
+export function useIntro(visibleFrom: number) {
   const [enabled] = useState(shouldAutoplay);
   const [phase, setPhase] = useState<Phase>(enabled ? 'logo' : 'still');
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -40,6 +40,7 @@ export function useIntro() {
     let done = false;
     let started = false;
     let attempt = 0;
+    let lastTime = 0;
 
     introAttempted = true;
     try { sessionStorage.setItem(sessionKey, '1'); } catch { /* In-memory guard covers this document. */ }
@@ -66,27 +67,28 @@ export function useIntro() {
       finish('still');
     }
 
+    function watchPlayback(limit: number) {
+      window.clearTimeout(timeout);
+      timeout = window.setTimeout(fallBack, limit);
+    }
+
     function play() {
       if (done || document.hidden) return;
       const currentAttempt = ++attempt;
-      timeout = window.setTimeout(fallBack, started ? stallLimit : startupLimit);
+      watchPlayback(started ? stallLimit : startupLimit);
       film.play().catch(() => {
         if (currentAttempt === attempt && !document.hidden) fallBack();
       });
     }
 
-    function onPlaying() {
-      window.clearTimeout(timeout);
-      if (!started) {
+    function onPlaybackProgress() {
+      if (done || document.hidden || film.currentTime <= lastTime + .01) return;
+      lastTime = film.currentTime;
+      if (!started && lastTime >= visibleFrom) {
         started = true;
         setPhase('playing');
       }
-    }
-
-    function onBufferWait() {
-      if (!started || film.paused || document.hidden) return;
-      window.clearTimeout(timeout);
-      timeout = window.setTimeout(fallBack, stallLimit);
+      watchPlayback(started ? stallLimit : startupLimit);
     }
 
     function onVisibility() {
@@ -102,8 +104,7 @@ export function useIntro() {
     }
 
     skipRef.current = fallBack;
-    film.addEventListener('playing', onPlaying, options);
-    film.addEventListener('waiting', onBufferWait, options);
+    film.addEventListener('timeupdate', onPlaybackProgress, options);
     film.addEventListener('ended', () => finish('hold'), options);
     film.addEventListener('error', fallBack, options);
     document.addEventListener('visibilitychange', onVisibility, options);
@@ -117,7 +118,7 @@ export function useIntro() {
       events.abort();
       film.pause();
     };
-  }, [enabled]);
+  }, [enabled, visibleFrom]);
 
   return { phase, videoRef, skip: () => skipRef.current() };
 }

@@ -1,9 +1,9 @@
 import {
   ACESFilmicToneMapping, BackSide, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry,
   DirectionalLight, DoubleSide, Float32BufferAttribute, FogExp2, Group,
-  HemisphereLight, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  MeshPhysicalMaterial, PerspectiveCamera, PointLight, Quaternion, Raycaster, Scene, ShaderMaterial, SphereGeometry,
-  SRGBColorSpace, TubeGeometry, Vector2, Vector3,
+  HemisphereLight, InstancedMesh, LinearMipmapLinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  MeshPhysicalMaterial, PerspectiveCamera, PlaneGeometry, PointLight, Quaternion, Raycaster, Scene, ShaderMaterial, SphereGeometry,
+  SRGBColorSpace, TubeGeometry, Uint8BufferAttribute, Vector2, Vector3,
   WebGLRenderer, PCFShadowMap,
 } from 'three';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
@@ -17,6 +17,7 @@ import { PMREMGenerator, type Object3D, type Material, Texture } from 'three';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { createChapterReveals } from './chapterReveals';
+import { createPullback, smoothCarNormals, stationPixelRatio } from './wideShot';
 import decoder from 'three/examples/jsm/libs/draco/gltf/draco_decoder.wasm?url';
 import wrapper from 'three/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js?url';
 
@@ -39,11 +40,12 @@ const entryRotation = new Quaternion().setFromRotationMatrix(new Matrix4().makeB
   fromBlender(.706096,-.705229,-.063875),
 ));
 const entry = fromBlender(17.503269,-17.902066,.95);
+const driveStart = .738;
+const foliageDetailEnd = .19;
 const cameraStops = [
   { at: .105, position: entry, target: new Vector3(), fov: entryFov, key: 2.25, glow: .34 },
   { at: .35, position: new Vector3(15.2,2.03,9.75), target: new Vector3(11.1,1.40,5.27), fov: 45, key: 1.75, glow: .58 },
   { at: .65, position: new Vector3(17.05,1.79,10.95), target: new Vector3(13.08,1.10,10.60), fov: 47, key: 1.5, glow: .85 },
-  { at: .94, position: new Vector3(19.9,4.30,17.25), target: new Vector3(2.05,2.16,1.28), fov: 45, key: 2.05, glow: .43 },
 ];
 
 function referenceRay() {
@@ -138,6 +140,23 @@ function addCanopyLights(model: Object3D) {
   model.add(lamps, leads);
 }
 
+function addLeafTones(mesh: Mesh) {
+  const position = mesh.geometry.getAttribute('position');
+  const shades = new Uint8Array(position.count * 3);
+  // Modulate the existing leaf pigments with a stable, neutral variation.
+  // Vertex colours keep the detail inexpensive on both foliage meshes.
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i);
+    const y = position.getY(i);
+    const z = position.getZ(i);
+    const cluster = Math.sin(.63 * x + .31 * z) * Math.cos(.74 * y - .42 * z);
+    const spray = Math.cos(1.42 * x + 1.17 * y - .68 * z);
+    const shade = Math.round(238 + cluster * 12 + spray * 5);
+    shades.fill(shade, i * 3, i * 3 + 3);
+  }
+  mesh.geometry.setAttribute('color', new Uint8BufferAttribute(shades, 3, true));
+}
+
 function disposeModel(root: Object3D) {
   const disposed = new Set<Material>();
   const textures = new Set<Texture>();
@@ -180,6 +199,8 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     uniforms: {
       zenith: {value: new Color(.0073, .0207, .0346)},
       horizon: {value: new Color(.0327, .0670, .0935)},
+      groundHaze: {value: scene.fog.color},
+      pullback: {value: 0},
     },
     vertexShader: `
       varying vec3 skyDirection;
@@ -191,10 +212,16 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     fragmentShader: `
       uniform vec3 zenith;
       uniform vec3 horizon;
+      uniform vec3 groundHaze;
+      uniform float pullback;
       varying vec3 skyDirection;
       void main() {
-        float elevation = normalize(skyDirection).y;
-        gl_FragColor = vec4(mix(horizon, zenith, smoothstep(.035, .30, elevation)), 1.0);
+        vec3 direction = normalize(skyDirection);
+        float band = sin(12.0 * direction.x + 4.0 * direction.z) * sin(8.0 * direction.y + 7.0 * direction.z);
+        float elevation = direction.y + pullback * (.055 + .019 * band);
+        vec3 sky = mix(horizon, zenith, smoothstep(.035, .30, elevation));
+        float haze = 1.0 - smoothstep(-.01, .085, direction.y);
+        gl_FragColor = vec4(mix(sky, groundHaze, .72 * pullback * haze), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -203,16 +230,19 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
   sky.renderOrder = -1;
   scene.add(sky);
 
-  // HDR bloom needs a renderable float buffer. The direct renderer uses the
-  // same display transform on devices that only support LDR targets.
-  const composer = renderer.extensions.has('EXT_color_buffer_float') ? new EffectComposer(renderer) : undefined;
+  // Keep native antialiasing on devices that cannot multisample an HDR buffer.
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const hdrSamples: Int32Array = renderer.extensions.has('EXT_color_buffer_float')
+    ? gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES)
+    : new Int32Array();
+  const hdrMultisampling = [...hdrSamples].filter((count) => count >= 2).sort((a,b) => a-b)[0] ?? 0;
+  const nativeMultisampling: number = gl.getParameter(gl.SAMPLES);
+  const nativeHasAntialiasing = nativeMultisampling >= 2;
+  const composer = hdrMultisampling ? new EffectComposer(renderer) : undefined;
   const bloom = composer && new UnrealBloomPass(new Vector2(1,1), .048, .09, 1.18);
   const output = composer && new OutputPass();
   if (composer && bloom && output) {
-    const gl = renderer.getContext() as WebGL2RenderingContext;
-    const samples: Int32Array = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES);
-    const multisampling = samples.some((count) => count >= 2) ? 2 : 0;
-    composer.renderTarget1.samples = composer.renderTarget2.samples = multisampling;
+    composer.renderTarget1.samples = composer.renderTarget2.samples = hdrMultisampling;
     composer.addPass(new RenderPass(scene, camera));
     composer.addPass(bloom);
     composer.addPass(output);
@@ -263,14 +293,46 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
   tip.position.copy(path.getPoint(1));
   const effects = new Group();
   effects.add(line, activeWire, tip);
+  const contactShadow = new Mesh(new PlaneGeometry(3.15, 5.3), new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { strength: { value: 0 } },
+    vertexShader: `
+      varying vec2 contactUv;
+      void main() {
+        contactUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float strength;
+      varying vec2 contactUv;
+      void main() {
+        vec2 p = abs(contactUv * 2.0 - 1.0);
+        float footprint = length(p * p);
+        gl_FragColor = vec4(0.0, 0.0, 0.0, strength * (1.0 - smoothstep(.16, .96, footprint)));
+      }
+    `,
+  }));
+  contactShadow.position.set(12.89, .115, 12.87);
+  contactShadow.rotation.set(-Math.PI / 2, .272, 0, 'YXZ');
+  contactShadow.visible = false;
+  effects.add(contactShadow);
   scene.add(effects);
   activeWire.visible = tip.visible = false;
 
   const draco = new DRACOLoader().setDecoderPath({js: wrapper, wasm: decoder});
   draco.setWorkerLimit(2);
+  const stationLoader = new GLTFLoader().setDRACOLoader(draco);
   const pmrem = new PMREMGenerator(renderer);
   let backgroundTarget: ReturnType<PMREMGenerator['fromEquirectangular']> | undefined;
   let model: Object3D | undefined;
+  let foliage: Object3D | undefined;
+  let wideFoliage: Object3D | undefined;
+  let foliageTask: Promise<void> | undefined;
+  let carPaint: MeshPhysicalMaterial | undefined;
+  let pavement: MeshStandardMaterial | undefined;
+  let ridge: MeshStandardMaterial | undefined;
   let observer: ResizeObserver | undefined;
   let view: IntersectionObserver | undefined;
   let trigger: ScrollTrigger | undefined;
@@ -283,9 +345,17 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
   let ratio = 0;
   let current = 0;
   let lastRendered = -1;
+  let bloomIsWide = false;
+  let settleTimer = 0;
+  let lastMotionFrame = 0;
+  let frameAverage = 16.7;
+  let qualityTier = 0;
+  let slowFrames = 0;
+  let fastFrames = 0;
+  let lastQualityChange = 0;
+  let lastRenderMode: 'hdr-bloom' | 'hdr' | 'native' | undefined;
   const copy = stage.querySelector<HTMLElement>('.hero-copy');
   const chapters = createChapterReveals(stage);
-  const target = new Vector3();
   const aimCamera = new PerspectiveCamera();
   const rotations = cameraStops.map((stop,index) => {
     if (!index) return entryRotation;
@@ -293,16 +363,29 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     aimCamera.lookAt(stop.target);
     return aimCamera.quaternion.clone();
   });
+  const close = cameraStops[cameraStops.length - 1];
+  const pullback = createPullback(close.position, rotations[rotations.length - 1]);
 
   function pose(p: number) {
-    const index = Math.max(1, cameraStops.findIndex((stop) => p <= stop.at));
-    const endIndex = p >= cameraStops.at(-1)!.at ? cameraStops.length - 1 : index;
-    const a = cameraStops[endIndex - 1];
-    const b = cameraStops[endIndex];
-    const t = ramp(p,a.at,b.at);
-    camera.position.lerpVectors(a.position,b.position,t);
-    camera.quaternion.slerpQuaternions(rotations[endIndex - 1],rotations[endIndex],t);
-    camera.fov = mix(a.fov,b.fov,t) + (portrait.matches ? 13*ramp(p,.105,.23) + 17*ramp(p,.72,.91) : 0);
+    const pull = ramp(p, close.at, .94);
+    let focus: number;
+    if (p > close.at) {
+      camera.clearViewOffset();
+      camera.aspect = width / height;
+      pullback(camera, pull, portrait.matches);
+      light.intensity = mix(close.key, 2.05, pull);
+      focus = mix(close.glow, .43, pull);
+    } else {
+      const endIndex = Math.max(1, cameraStops.findIndex((stop) => p <= stop.at));
+      const a = cameraStops[endIndex - 1];
+      const b = cameraStops[endIndex];
+      const t = ramp(p,a.at,b.at);
+      camera.position.lerpVectors(a.position,b.position,t);
+      camera.quaternion.slerpQuaternions(rotations[endIndex - 1],rotations[endIndex],t);
+      camera.fov = mix(a.fov,b.fov,t) + (portrait.matches ? 13*ramp(p,.105,.23) : 0);
+      light.intensity = mix(a.key,b.key,t);
+      focus = mix(a.glow,b.glow,t);
+    }
 
     if (p <= .16) {
       const film = filmFraming();
@@ -314,22 +397,38 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
       camera.setViewOffset(mix(width,fullWidth,entryBlend),mix(height,fullHeight,entryBlend),
         left*entryBlend,top*entryBlend,width,height);
     } else {
-      camera.clearViewOffset();
+      if (camera.view?.enabled) camera.clearViewOffset();
       camera.aspect = width/height;
-      if (portrait.matches) {
-        if(p > .72) {
-          target.copy(camera.position).addScaledVector(new Vector3(0,0,-1).applyQuaternion(camera.quaternion),15);
-          target.x += 1.3*ramp(p,.72,.90);
-          camera.lookAt(target);
-        }
-      }
       camera.updateProjectionMatrix();
     }
-    light.intensity = mix(a.key,b.key,t);
-    const focus = mix(a.glow,b.glow,t);
     bays[0].intensity = 12+focus*51;
     bays[1].intensity = 30+focus*60;
+    reflected.intensity = mix(.65, .87, pull);
+    soffitWash.position.set(mix(1.5, -4.8, pull), mix(3.2, 3.95, pull), mix(3.2, 3.8, pull));
+    soffitWash.intensity = mix(11, 23, pull);
+    soffitWash.distance = mix(7, 10, pull);
+    forecourtWash.intensity = mix(13, 9, pull);
+    if (pavement) {
+      pavement.roughness = mix(.51, .68, pull);
+      if (pavement instanceof MeshPhysicalMaterial) {
+        pavement.clearcoat = mix(.05, .015, pull);
+        pavement.specularIntensity = mix(1, .62, pull);
+      }
+    }
+    if (ridge) ridge.opacity = 1 - ramp(p, close.at, driveStart);
+    contactShadow.visible = p >= .105;
+    contactShadow.material.uniforms.strength.value = mix(.18, .34, pull);
+    if (carPaint) {
+      carPaint.roughness = mix(.39, .45, pull);
+      carPaint.clearcoatRoughness = mix(.26, .36, pull);
+      carPaint.envMapIntensity = mix(.39, .53, pull);
+    }
+    if (foliage && wideFoliage) {
+      wideFoliage.visible = p >= foliageDetailEnd;
+      foliage.visible = !wideFoliage.visible;
+    }
     sky.position.copy(camera.position);
+    sky.material.uniforms.pullback.value = pull;
   }
 
   function filmFraming() {
@@ -367,12 +466,43 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     for (const [property,value] of Object.entries(values)) stage.style.setProperty(property,value);
   }
 
-  function draw() {
+  function draw(now = performance.now()) {
     pending = 0;
     if (dead || !inView || document.hidden) return;
     const w = stage.clientWidth, h = stage.clientHeight;
     if (!w || !h) return;
-    const dpr = Math.min(devicePixelRatio,mobile.matches ? 1 : 1.2);
+    const open = story.dataset.worldOpen === 'true';
+    const revealLength = mobile.matches ? .80/3.20 : 1.20/3.60;
+    const revealProgress = open ? clamp(current/revealLength) : 0;
+    const p = open ? .105 + .895 * clamp((current-revealLength)/(1-revealLength)) : 0;
+    const wide = p >= driveStart;
+    const visible = revealProgress > .29;
+    const settled = settleTimer === 0;
+    // A resolved HDR framebuffer costs substantially more than native MSAA on
+    // mobile tile renderers. Keep edge antialiasing and the existing display transform.
+    const useHdr = Boolean(composer) && (!mobile.matches || !nativeHasAntialiasing);
+    const rasterTier = useHdr ? (nativeHasAntialiasing ? 3 : 2) : 1;
+    if (visible && !settled && p !== lastRendered) {
+      const interval = now - lastMotionFrame;
+      if (lastMotionFrame) {
+        frameAverage = mix(frameAverage, Math.min(interval, 120), .16);
+        slowFrames = interval > 60 ? slowFrames + 2 : frameAverage > 22 ? slowFrames + 1 : 0;
+        fastFrames = frameAverage < 18 ? fastFrames + 1 : 0;
+        const reduce = slowFrames >= 4 && qualityTier < rasterTier && now - lastQualityChange > 240;
+        const recover = fastFrames >= 28 && qualityTier > 0 && now - lastQualityChange > 1000;
+        if (reduce || recover) {
+          qualityTier += reduce ? 1 : -1;
+          lastQualityChange = now;
+          slowFrames = fastFrames = 0;
+          frameAverage = 16.7;
+        }
+      }
+      lastMotionFrame = now;
+    }
+    const renderMode = !useHdr || (!settled && nativeHasAntialiasing && qualityTier >= 2)
+      ? 'native' : settled || qualityTier === 0 ? 'hdr-bloom' : 'hdr';
+    const dpr = visible ? stationPixelRatio(w, h, mobile.matches, settled, qualityTier >= rasterTier)
+      : Math.min(devicePixelRatio,mobile.matches ? 1 : 1.2);
     const resized = w !== width || h !== height || dpr !== ratio;
     if (resized) {
       if (ratio !== dpr) {
@@ -384,13 +514,19 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
       renderer.setSize(width,height,false);
       composer?.setSize(width,height);
     }
-    const open = story.dataset.worldOpen === 'true';
-    const revealLength = mobile.matches ? .80/3.20 : 1.20/3.60;
-    const revealProgress = open ? clamp(current/revealLength) : 0;
-    setReveal(revealProgress);
-    const p = open ? .105 + .895 * clamp((current-revealLength)/(1-revealLength)) : 0;
-    if (!resized && p === lastRendered) return;
+    if (bloom && (resized || bloomIsWide !== wide)) {
+      // The wide shot needs sharp scene edges; the soft halo can use fewer samples.
+      const bloomScale = wide ? .62 : .71;
+      bloom.setSize(width * ratio * bloomScale, height * ratio * bloomScale);
+      bloomIsWide = wide;
+    }
+    if (bloom) bloom.enabled = renderMode === 'hdr-bloom';
+    if (!resized && p === lastRendered && renderMode === lastRenderMode) {
+      setReveal(revealProgress);
+      return;
+    }
     lastRendered = p;
+    lastRenderMode = renderMode;
     pose(p);
     const energy = ramp(p,.47,.59)*(1-ramp(p,.69,.78));
     const pulse = 1+.09*Math.sin(p*60);
@@ -399,9 +535,13 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     activeWire.geometry.setDrawRange(0,Math.max(0,Math.floor(ramp(p,.47,.65)*48))*48);
     tip.material.opacity = energy*.88*ramp(p,.61,.65);
     renderer.info.reset();
-    if (composer) composer.render();
+    if (composer && renderMode !== 'native') composer.render();
     else renderer.render(scene,camera);
+    setReveal(revealProgress);
     stage.dataset.worldProgress = p.toFixed(4);
+    stage.dataset.renderScale = ratio.toFixed(3);
+    stage.dataset.renderMode = renderMode;
+    stage.dataset.renderSamples = String(renderMode === 'native' ? nativeMultisampling : hdrMultisampling);
     stage.dataset.drawCalls = String(renderer.info.render.calls);
     stage.dataset.worldTriangles = String(renderer.info.render.triangles);
   }
@@ -411,17 +551,29 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
   }
 
   function seek(progress: number) {
+    const moving = progress !== current;
     current = progress;
     const revealLength = mobile.matches ? .80/3.20 : 1.20/3.60;
     const open = story.dataset.worldOpen === 'true';
     const reveal = open ? clamp(progress/revealLength) : 0;
     const p = open ? .105 + .895*clamp((progress-revealLength)/(1-revealLength)) : 0;
+    if (reveal > .29 && moving) {
+      clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(() => {
+        settleTimer = 0;
+        lastMotionFrame = 0;
+        frameAverage = 16.7;
+        slowFrames = fastFrames = 0;
+        requestDraw();
+      }, 220);
+    }
     const introCopy = stage.querySelector<HTMLElement>('.hero-copy') ?? copy;
     stage.style.setProperty('--film-action-exit', String(ramp(reveal,0,.17)));
     stage.style.setProperty('--film-detail-exit', String(ramp(reveal,.035,.20)));
     stage.style.setProperty('--film-title-exit', String(ramp(reveal,.078,.276)));
     if (introCopy) introCopy.inert = reveal > .15;
-    const chapter = p < .143 ? -1 : p < .414 ? 0 : p < .738 ? 1 : 2;
+    stage.style.setProperty('--drive-scrim-lift', String(Math.max(.18 * ramp(reveal,.76,1), .43 * ramp(p,driveStart,.93))));
+    const chapter = p < .143 ? -1 : p < .414 ? 0 : p < driveStart ? 1 : 2;
     chapters.show(open ? chapter : -1);
     requestDraw();
   }
@@ -435,7 +587,9 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     trigger?.kill();
     scrub?.kill();
     cancelAnimationFrame(pending);
+    clearTimeout(settleTimer);
     document.removeEventListener('visibilitychange',requestDraw);
+    window.visualViewport?.removeEventListener('resize', requestDraw);
     canvas.removeEventListener('webglcontextlost',onContextLost);
     if (model) disposeModel(model);
     disposeModel(effects);
@@ -451,14 +605,25 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     delete story.dataset.world;
     delete stage.dataset.handoff;
     delete stage.dataset.revealProgress;
+    delete stage.dataset.renderScale;
+    delete stage.dataset.renderMode;
+    delete stage.dataset.renderSamples;
+    stage.style.removeProperty('--drive-scrim-lift');
     const introCopy = stage.querySelector<HTMLElement>('.hero-copy');
     if (introCopy) introCopy.inert = false;
   }
 
   signal.addEventListener('abort',cleanup,{once:true});
   try {
+    let compactModel = mobile.matches;
+    const stationTask = stationLoader.loadAsync(media(compactModel
+      ? 'station-world/kvolt-station-mobile.glb' : 'station-world/kvolt-station.glb')).catch((error) => {
+      if (!compactModel || dead) throw error;
+      compactModel = false;
+      return stationLoader.loadAsync(media('station-world/kvolt-station.glb'));
+    });
     const [station, hdr] = await Promise.all([
-      new GLTFLoader().setDRACOLoader(draco).loadAsync(media('station-world/kvolt-station.glb')),
+      stationTask,
       new EXRLoader().loadAsync(media('station-world/night-reflections.exr')).catch(() => undefined),
     ]);
     if (dead) {
@@ -467,7 +632,14 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
       return cleanup;
     }
     model = station.scene;
+    foliage = model.getObjectByName('Plants');
     const calibrated = new Set<Material>();
+    const anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const filter = (texture: Texture | null, samples: number) => {
+      if (!texture) return;
+      texture.anisotropy = Math.max(1, Math.min(anisotropy, samples));
+      texture.minFilter = LinearMipmapLinearFilter;
+    };
     model.traverse((obj) => {
       if (!(obj instanceof Mesh)) return;
       const name = obj.name + (obj.parent?.name ?? '');
@@ -479,15 +651,30 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
         if (mat.name.startsWith('Desaturated local foliage')) {
           mat.color.set(sceneColor(`foliage-${Number(mat.name.at(-1)) || 0}`));
           mat.roughness = .94;
+          mat.vertexColors = true;
+          addLeafTones(obj);
         }
         if (/concrete forecourt|approach tarmac/.test(mat.name)) {
           const tarmac = mat.name.includes('tarmac');
           mat.color.set(tarmac ? '#626862' : '#b7b8aa');
           mat.roughness = tarmac ? .51 : .54;
+          if (tarmac) pavement = mat;
           mat.envMapIntensity = tarmac ? .14 : .30;
+          filter(mat.map, 8);
+          filter(mat.normalMap, 8);
           if (mat instanceof MeshPhysicalMaterial) mat.clearcoat = tarmac ? .05 : .10;
         }
         switch (mat.name) {
+          case 'Far ridge at dusk':
+            // Fade the close-up ridge card into the trees before the foliage LOD switches.
+            mat.transparent = true;
+            mat.depthWrite = false;
+            ridge = mat;
+            break;
+          case 'Official KVolt emblem, color':
+          case 'Official KVolt emblem, pearl':
+            filter(mat.map, 4);
+            break;
           case 'Satin pearl soffit':
             mat.color.set('#a4a997');
             mat.emissive.set('#555d4e');
@@ -523,12 +710,13 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
           case 'KVolt graphite clearcoat':
             mat.color.set('#c6e0f8');
             mat.metalness = .33;
-            mat.roughness = .44;
+            mat.roughness = .39;
             mat.emissiveIntensity = 1.4;
             mat.envMapIntensity = .39;
             if (mat instanceof MeshPhysicalMaterial) {
               mat.clearcoat = .32;
-              mat.clearcoatRoughness = .34;
+              mat.clearcoatRoughness = .26;
+              carPaint = mat;
             }
             break;
           case 'Sourced car tinted glazing':
@@ -539,6 +727,7 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
         }
       }
     });
+    smoothCarNormals(model);
     fitHeadlamps(model);
     addCanopyLights(model);
     scene.add(model);
@@ -581,14 +770,39 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     },{rootMargin:'50px'});
     view.observe(story);
     document.addEventListener('visibilitychange',requestDraw);
+    window.visualViewport?.addEventListener('resize', requestDraw);
     canvas.addEventListener('webglcontextlost',onContextLost);
     seek(trigger.progress);
+    if (foliage && !compactModel) {
+      const originalMaterials = new Map([...calibrated].map((mat) => [mat.name, mat]));
+      foliageTask = stationLoader.loadAsync(media('station-world/foliage-wide.glb')).then(({scene: detail}) => {
+        if (!model || dead) {
+          disposeModel(detail);
+          return;
+        }
+        detail.traverse((obj) => {
+          if (!(obj instanceof Mesh) || Array.isArray(obj.material)) return;
+          obj.receiveShadow = true;
+          if (obj.material.name.startsWith('Desaturated local foliage')) addLeafTones(obj);
+          const original = originalMaterials.get(obj.material.name);
+          if (original) {
+            obj.material.dispose();
+            obj.material = original;
+          }
+        });
+        wideFoliage = detail;
+        wideFoliage.visible = false;
+        model.add(wideFoliage);
+        lastRendered = -1;
+        requestDraw();
+      }).catch(() => { /* The full-detail foliage remains a valid fallback. */ }).finally(() => draco.dispose());
+    }
     return cleanup;
   } catch (error) {
     cleanup();
     throw error;
   } finally {
-    draco.dispose();
+    if (!foliageTask) draco.dispose();
   }
 }
 

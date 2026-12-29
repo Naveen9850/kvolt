@@ -29,13 +29,17 @@ function RechargePhone({ appUrl }: { appUrl: string }) {
   );
 }
 
-export function StationWorld({ storyRef, appUrl }: { storyRef: RefObject<HTMLDivElement | null>; appUrl: string }) {
+export function StationWorld({ storyRef, appUrl, enabled }: {
+  storyRef: RefObject<HTMLDivElement | null>;
+  appUrl: string;
+  enabled: boolean;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const element = canvas.current;
     const story = storyRef.current;
     const stage = element?.closest<HTMLElement>('.hero');
-    if (!element || !story || !stage) return;
+    if (!enabled || !element || !story || !stage) return;
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
     const connection = (navigator as Navigator & {connection?: {saveData?: boolean; effectiveType?: string}}).connection;
     let timer: number;
@@ -62,7 +66,7 @@ export function StationWorld({ storyRef, appUrl }: { storyRef: RefObject<HTMLDiv
       controller?.abort();
       motion.removeEventListener('change',configure);
     };
-  },[storyRef]);
+  },[storyRef, enabled]);
   return (
     <>
       <canvas className="station-webgl" ref={canvas} aria-hidden="true" />

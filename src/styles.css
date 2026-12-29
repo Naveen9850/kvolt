@@ -104,7 +104,7 @@ main:focus, .hero-title:focus { outline: none; }
   inset: 0;
   transition: opacity 260ms linear;
 }
-[data-intro="logo"] .film-world { opacity: 0; }
+[data-intro="logo"] .film-world video { visibility: hidden; }
 
 .film-world :is(video, img) {
   position: absolute;
@@ -121,6 +121,7 @@ main:focus, .hero-title:focus { outline: none; }
   inset: auto 0 0;
   height: 54%;
   background: var(--hero-scrim);
+  opacity: calc(1 - var(--drive-scrim-lift, 0));
   pointer-events: none;
 }
 
@@ -131,7 +132,7 @@ main:focus, .hero-title:focus { outline: none; }
   display: grid;
   place-items: center;
   color: var(--hero-logo-text);
-  background: var(--hero-bg);
+  background: color-mix(in srgb, var(--hero-bg) 52%, transparent);
   pointer-events: none;
   transition: opacity 250ms var(--ease-reveal);
 }

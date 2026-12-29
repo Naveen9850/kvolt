@@ -47,7 +47,6 @@ function ThemeToggle() {
 }
 
 export function App() {
-  const { phase, videoRef, skip } = useIntro();
   const storyRef = useRef<HTMLDivElement>(null);
   // Select once so a resize cannot reload the video during the intro.
   const [film] = useState(() => {
@@ -60,7 +59,9 @@ export function App() {
     return { video: 'station-intro.mp4?v=2x', still: 'station-intro-final.webp?v=2x', width: 1696, height: 960, portrait: false };
   });
   const { video, still, width, height } = film;
+  const { phase, videoRef, skip } = useIntro(film.portrait ? .5 : 1.085);
   const ready = phase === 'hold' || phase === 'still';
+  const worldEnabled = ready || (phase === 'playing' && !matchMedia('(max-width: 820px)').matches);
 
   function skipFromButton() {
     skip();
@@ -84,9 +85,10 @@ export function App() {
         <div ref={storyRef} className="station-story" data-world-open={ready ? "true" : undefined}>
           <section className="hero" data-portrait-film={film.portrait ? "" : undefined} aria-label="Kvolt EV charging network">
             <div className="film-world">
-              {phase === 'still' ? (
+              {(phase === 'still' || phase === 'logo') && (
                 <img src={media(still)} alt="An EV parked under the illuminated Kvolt canopy" width={width} height={height} fetchPriority="high" />
-              ) : (
+              )}
+              {phase !== 'still' && (
                 <video
                   ref={videoRef}
                   src={media(video)}
@@ -101,7 +103,7 @@ export function App() {
                 />
               )}
             </div>
-            <StationWorld storyRef={storyRef} appUrl={appUrl} />
+            <StationWorld storyRef={storyRef} appUrl={appUrl} enabled={worldEnabled} />
             {!ready && (
               <>
                 <div className="logo-intro" aria-hidden="true">
