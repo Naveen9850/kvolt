@@ -1,9 +1,9 @@
 import {
   ACESFilmicToneMapping, BackSide, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry,
   DirectionalLight, DoubleSide, Float32BufferAttribute, FogExp2, Group,
-  HemisphereLight, InstancedMesh, LinearMipmapLinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  HemisphereLight, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   MeshPhysicalMaterial, PerspectiveCamera, PlaneGeometry, PointLight, Quaternion, Raycaster, Scene, ShaderMaterial, SphereGeometry,
-  SRGBColorSpace, TubeGeometry, Uint8BufferAttribute, Vector2, Vector3,
+  SRGBColorSpace, TextureLoader, TubeGeometry, Uint8BufferAttribute, Vector2, Vector3,
   WebGLRenderer, PCFShadowMap,
 } from 'three';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
@@ -16,6 +16,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { PMREMGenerator, type Object3D, type Material, Texture } from 'three';
 import { clamp, driveStart, ramp, stationProgress } from './stationTimeline';
 import { createPullback, smoothCarNormals, stationPixelRatio } from './wideShot';
+import { optimizeStationLighting, type PavementLighting } from './stationLighting';
 import decoder from 'three/examples/jsm/libs/draco/gltf/draco_decoder.wasm?url';
 import wrapper from 'three/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js?url';
 
@@ -328,6 +329,7 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
   const stationLoader = new GLTFLoader().setDRACOLoader(draco);
   let pmrem = new PMREMGenerator(renderer);
   let reflectionSource: Texture | undefined;
+  let pavementLighting: PavementLighting | undefined;
   let reflectionDirty = false;
   const reflectionMaterials: MeshStandardMaterial[] = [];
   let backgroundTarget: ReturnType<PMREMGenerator['fromEquirectangular']> | undefined;
@@ -348,9 +350,13 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
   let inView = true;
   let width = 0;
   let height = 0;
+  let layoutWidth = 0;
+  let layoutHeight = 0;
   let ratio = 0;
   let current = 0;
   let lastRendered = -1;
+  let lastReveal = -1;
+  let presentedFrames = 0;
   let bloomIsWide = false;
   let settleTimer = 0;
   let lastMotionFrame = 0;
@@ -412,6 +418,7 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     soffitWash.intensity = mix(11, 23, pull);
     soffitWash.distance = mix(7, 10, pull);
     forecourtWash.intensity = mix(13, 9, pull);
+    if (pavementLighting) pavementLighting.frame.value = pull > 0 ? 1 + pull : clamp((focus - .34) / .51);
     if (pavement) {
       pavement.roughness = mix(.51, .68, pull);
       if (pavement instanceof MeshPhysicalMaterial) {
@@ -489,12 +496,13 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     pending = 0;
     if (dead || contextLost || !inView || document.hidden) return;
     prepareReflections();
-    const w = stage.clientWidth, h = stage.clientHeight;
+    const w = layoutWidth, h = layoutHeight;
     if (!w || !h) return;
     const open = story.dataset.worldOpen === 'true';
     const { reveal, camera: cameraProgress } = stationProgress(current, mobile.matches);
     const revealProgress = open ? reveal : 0;
     const p = open ? cameraProgress : 0;
+    const poseProgress = Math.min(p, .94);
     const wide = p >= driveStart;
     const visible = revealProgress > .29;
     const settled = settleTimer === 0;
@@ -502,11 +510,12 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     // mobile tile renderers. Keep edge antialiasing and the existing display transform.
     const useHdr = Boolean(composer) && (!mobile.matches || !nativeHasAntialiasing);
     const rasterTier = useHdr ? (nativeHasAntialiasing ? 3 : 2) : 1;
-    if (visible && !settled && p !== lastRendered) {
+    if (visible && !settled && poseProgress !== lastRendered) {
       const interval = now - lastMotionFrame;
       if (lastMotionFrame) {
         frameAverage = mix(frameAverage, Math.min(interval, 120), .16);
-        slowFrames = interval > 60 ? slowFrames + 2 : frameAverage > 22 ? slowFrames + 1 : 0;
+        const frameBudget = useHdr && qualityTier === 0 ? 18 : 22;
+        slowFrames = interval > 60 ? slowFrames + 2 : frameAverage > frameBudget ? slowFrames + 1 : 0;
         fastFrames = frameAverage < 18 ? fastFrames + 1 : 0;
         const reduce = slowFrames >= 4 && qualityTier < rasterTier && now - lastQualityChange > 240;
         const recover = fastFrames >= 28 && qualityTier > 0 && now - lastQualityChange > 1000;
@@ -524,6 +533,7 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     const dpr = visible ? stationPixelRatio(w, h, mobile.matches, settled, qualityTier >= rasterTier)
       : Math.min(devicePixelRatio,mobile.matches ? 1 : 1.2);
     const resized = w !== width || h !== height || dpr !== ratio;
+    const revealChanged = resized || revealProgress !== lastReveal;
     if (resized) {
       if (ratio !== dpr) {
         ratio = dpr;
@@ -541,13 +551,18 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
       bloomIsWide = wide;
     }
     if (bloom) bloom.enabled = renderMode === 'hdr-bloom';
-    if (!resized && p === lastRendered && renderMode === lastRenderMode) {
-      setReveal(revealProgress);
+    if (!resized && poseProgress === lastRendered && renderMode === lastRenderMode) {
+      if (revealChanged) {
+        setReveal(revealProgress);
+        lastReveal = revealProgress;
+      }
+      const progress = p.toFixed(4);
+      if (stage.dataset.worldProgress !== progress) stage.dataset.worldProgress = progress;
       return;
     }
-    lastRendered = p;
+    lastRendered = poseProgress;
     lastRenderMode = renderMode;
-    pose(p);
+    pose(poseProgress);
     const energy = ramp(p,.47,.59)*(1-ramp(p,.69,.78));
     const pulse = 1+.09*Math.sin(p*60);
     activeWire.visible = tip.visible = energy > .01;
@@ -557,13 +572,21 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     renderer.info.reset();
     if (composer && renderMode !== 'native') composer.render();
     else renderer.render(scene,camera);
-    setReveal(revealProgress);
+    if (revealChanged) {
+      setReveal(revealProgress);
+      lastReveal = revealProgress;
+    }
     stage.dataset.worldProgress = p.toFixed(4);
-    stage.dataset.renderScale = ratio.toFixed(3);
-    stage.dataset.renderMode = renderMode;
-    stage.dataset.renderSamples = String(renderMode === 'native' ? nativeMultisampling : hdrMultisampling);
-    stage.dataset.drawCalls = String(renderer.info.render.calls);
-    stage.dataset.worldTriangles = String(renderer.info.render.triangles);
+    stage.dataset.worldFrame = String(++presentedFrames);
+    if (resized || !presented) stage.dataset.renderScale = ratio.toFixed(3);
+    if (stage.dataset.renderMode !== renderMode) {
+      stage.dataset.renderMode = renderMode;
+      stage.dataset.renderSamples = String(renderMode === 'native' ? nativeMultisampling : hdrMultisampling);
+    }
+    const calls = String(renderer.info.render.calls);
+    const triangles = String(renderer.info.render.triangles);
+    if (stage.dataset.drawCalls !== calls) stage.dataset.drawCalls = calls;
+    if (stage.dataset.worldTriangles !== triangles) stage.dataset.worldTriangles = triangles;
     if (!presented) {
       presented = true;
       stage.dataset.worldInitMs = String(Math.round(performance.now() - startedAt));
@@ -584,7 +607,7 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     }
   }
 
-  function seek(progress: number) {
+  function seek(progress: number, now?: number) {
     const moving = progress !== current;
     current = progress;
     const open = story.dataset.worldOpen === 'true';
@@ -599,7 +622,12 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
         requestDraw();
       }, 220);
     }
-    requestDraw();
+    // The scroll timeline is already running in the display callback. Draw the
+    // current pose there instead of scheduling it one refresh later.
+    if (now !== undefined && initialized && !dead && !contextLost && inView && !document.hidden) {
+      cancelAnimationFrame(pending);
+      renderFrame(now);
+    } else requestDraw();
   }
 
   function onContextLost(event: Event) {
@@ -641,6 +669,7 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     disposeModel(sky);
     backgroundTarget?.dispose();
     reflectionSource?.dispose();
+    pavementLighting?.atlas.dispose();
     pmrem.dispose();
     light.shadow.map?.dispose();
     bloom?.dispose();
@@ -652,6 +681,7 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     delete stage.dataset.renderScale;
     delete stage.dataset.renderMode;
     delete stage.dataset.renderSamples;
+    delete stage.dataset.worldFrame;
   }
 
   async function loadStation(path: string) {
@@ -667,7 +697,7 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     return result;
   }
 
-  function loadReflection() {
+  function loadOptionalTexture(task: Promise<Texture>) {
     return new Promise<Texture | undefined>((resolve) => {
       let closed = false;
       const finish = (texture?: Texture) => {
@@ -680,7 +710,7 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
       const abort = () => finish();
       const timer = window.setTimeout(abort, 2200);
       signal.addEventListener('abort', abort, { once: true });
-      new EXRLoader().loadAsync(media('station-world/night-reflections.exr')).then(finish, abort);
+      task.then(finish, abort);
     });
   }
 
@@ -688,9 +718,17 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
   canvas.addEventListener('webglcontextlost',onContextLost);
   canvas.addEventListener('webglcontextrestored',onContextRestored);
   try {
-    const reflectionTask = loadReflection().then((texture) => {
+    const reflectionTask = loadOptionalTexture(new EXRLoader().loadAsync(media('station-world/night-reflections.exr'))).then((texture) => {
       if (dead) texture?.dispose();
       else reflectionSource = texture;
+    });
+    const pavementTask = loadOptionalTexture(new TextureLoader().loadAsync(media('station-world/pavement-lighting.png'))).then((texture) => {
+      if (dead) { texture?.dispose(); return; }
+      if (!texture) return;
+      texture.flipY = false;
+      texture.minFilter = texture.magFilter = LinearFilter;
+      texture.generateMipmaps = false;
+      pavementLighting = { atlas: texture, frame: { value: 0 } };
     });
     let compactModel = mobile.matches;
     const station = await loadStation(compactModel ? 'kvolt-station-mobile.glb' : 'kvolt-station.glb').catch((error) => {
@@ -704,10 +742,11 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
       return;
     }
     model = station.scene;
-    await reflectionTask;
+    await Promise.all([reflectionTask, pavementTask]);
     if (dead) return;
     foliage = model.getObjectByName('Plants');
     const calibrated = new Set<Material>();
+    optimizeStationLighting(line.material, false);
     const anisotropy = renderer.capabilities.getMaxAnisotropy();
     const filter = (texture: Texture | null, samples: number) => {
       if (!texture) return;
@@ -722,13 +761,16 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
       for (const mat of (Array.isArray(obj.material) ? obj.material : [obj.material])) {
         if (!(mat instanceof MeshStandardMaterial) || calibrated.has(mat)) continue;
         calibrated.add(mat);
+        const ground = /concrete forecourt|approach tarmac/.test(mat.name);
+        const highlight = /graphite clearcoat|tinted glazing|display glass|polycarbonate|stainless steel/.test(mat.name);
+        optimizeStationLighting(mat, highlight, ground ? pavementLighting : undefined);
         if (mat.name.startsWith('Desaturated local foliage')) {
           mat.color.set(sceneColor(`foliage-${Number(mat.name.at(-1)) || 0}`));
           mat.roughness = .94;
           mat.vertexColors = true;
           addLeafTones(obj);
         }
-        if (/concrete forecourt|approach tarmac/.test(mat.name)) {
+        if (ground) {
           const tarmac = mat.name.includes('tarmac');
           mat.color.set(tarmac ? '#626862' : '#b7b8aa');
           mat.roughness = tarmac ? .51 : .54;
@@ -817,9 +859,15 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     stage.dataset.worldCompileMs = String(Math.round(performance.now() - startCompile));
     initialized = true;
     current = hooks.progress();
+    layoutWidth = stage.clientWidth;
+    layoutHeight = stage.clientHeight;
     renderFrame();
     if (dead) return;
-    observer = new ResizeObserver(() => requestDraw());
+    observer = new ResizeObserver(([{contentRect}]) => {
+      layoutWidth = Math.round(contentRect.width);
+      layoutHeight = Math.round(contentRect.height);
+      requestDraw();
+    });
     observer.observe(stage);
     view = new IntersectionObserver(([entry]) => {
       inView=entry.isIntersecting;

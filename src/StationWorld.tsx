@@ -41,7 +41,7 @@ export function StationWorld({ storyRef, appUrl, enabled, ready }: {
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const progress = useRef(0);
-  const seek = useRef<((value: number) => void) | undefined>(undefined);
+  const seek = useRef<((value: number, now?: number) => void) | undefined>(undefined);
   const [status, setStatus] = useState<WorldStatus>('loading');
   const [retry, setRetry] = useState(0);
   const [canRetry, setCanRetry] = useState(false);
@@ -51,9 +51,9 @@ export function StationWorld({ storyRef, appUrl, enabled, ready }: {
     const stage = canvas.current?.closest<HTMLElement>('.hero');
     const story = stage?.closest<HTMLElement>('.station-story');
     if (!ready || !story || !stage) return;
-    return createStationTimeline(stage, story, (value) => {
+    return createStationTimeline(stage, story, (value, now) => {
       progress.current = value;
-      seek.current?.(value);
+      seek.current?.(value, now);
     });
   }, [storyRef, ready]);
 

@@ -11,7 +11,7 @@ export function stationProgress(progress: number, compact: boolean) {
   };
 }
 
-export function createStationTimeline(stage: HTMLElement, story: HTMLElement, updateRenderer: (progress: number) => void) {
+export function createStationTimeline(stage: HTMLElement, story: HTMLElement, updateRenderer: (progress: number, now: number) => void) {
   const compact = matchMedia('(max-width: 820px)');
   const sections = [...stage.querySelectorAll<HTMLElement>('[data-world-chapter]')];
   const phone = stage.querySelector<HTMLElement>('[data-recharge-phone]');
@@ -22,6 +22,8 @@ export function createStationTimeline(stage: HTMLElement, story: HTMLElement, up
   let top = 0;
   let span = 1;
   let lastProgress = -1;
+  let lastReveal = -1;
+  let lastScrim = -1;
   let disposed = false;
 
   function show(chapter: number) {
@@ -39,7 +41,7 @@ export function createStationTimeline(stage: HTMLElement, story: HTMLElement, up
     }
   }
 
-  function seek() {
+  function seek(now: number) {
     pending = 0;
     const progress = clamp((window.scrollY - top) / span);
     if (progress === lastProgress) return;
@@ -51,12 +53,19 @@ export function createStationTimeline(stage: HTMLElement, story: HTMLElement, up
       stage.dataset.storyChapter = String(chapter);
       show(chapter);
     }
-    stage.style.setProperty('--film-action-exit', String(ramp(reveal, 0, .17)));
-    stage.style.setProperty('--film-detail-exit', String(ramp(reveal, .035, .20)));
-    stage.style.setProperty('--film-title-exit', String(ramp(reveal, .078, .276)));
-    stage.style.setProperty('--drive-scrim-lift', String(Math.max(.18 * ramp(reveal, .76, 1), .43 * ramp(camera, driveStart, .93))));
-    if (copy) copy.inert = reveal > .15;
-    updateRenderer(progress);
+    if (reveal !== lastReveal) {
+      lastReveal = reveal;
+      stage.style.setProperty('--film-action-exit', String(ramp(reveal, 0, .17)));
+      stage.style.setProperty('--film-detail-exit', String(ramp(reveal, .035, .20)));
+      stage.style.setProperty('--film-title-exit', String(ramp(reveal, .078, .276)));
+      if (copy) copy.inert = reveal > .15;
+    }
+    const scrim = Math.max(.18 * ramp(reveal, .76, 1), .43 * ramp(camera, driveStart, .93));
+    if (scrim !== lastScrim) {
+      lastScrim = scrim;
+      stage.style.setProperty('--drive-scrim-lift', String(scrim));
+    }
+    updateRenderer(progress, now);
   }
 
   function schedule() {
