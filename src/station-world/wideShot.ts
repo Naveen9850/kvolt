@@ -7,15 +7,15 @@ export function createPullback(start: Vector3, startRotation: Quaternion) {
   const aim = new PerspectiveCamera();
   const paths = [
     {
-      curve: new CubicBezierCurve3(start, new Vector3(19.3, 3, 17.1), new Vector3(23.8, 4.6, 27.4), new Vector3(25, 4.7, 31)),
-      target: new Vector3(-.6, .35, 4.9),
-      fov: 35.5,
+      curve: new CubicBezierCurve3(start, new Vector3(18.3, 2.7, 15.5), new Vector3(19.3, 3.1, 21.2), new Vector3(19.6, 3.3, 24)),
+      target: new Vector3(.5, .8, 2.8),
+      fov: 40,
       aspect: 1.6,
     },
     {
-      curve: new CubicBezierCurve3(start, new Vector3(20, 3.5, 16), new Vector3(26.6, 5.8, 21), new Vector3(31, 7.4, 24)),
-      target: new Vector3(5.74, -3.94, 2.59),
-      fov: 73.5,
+      curve: new CubicBezierCurve3(start, new Vector3(18.8, 4.1, 14.9), new Vector3(21.2, 7.4, 18.4), new Vector3(22.2, 8.9, 20)),
+      target: new Vector3(8, -4, 5.62),
+      fov: 94,
       aspect: 390 / 844,
     },
   ].map((path) => {

@@ -21,6 +21,7 @@ import decoder from 'three/examples/jsm/libs/draco/gltf/draco_decoder.wasm?url';
 import wrapper from 'three/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js?url';
 
 const media = (path: string) => `${import.meta.env.BASE_URL}media/${path}`;
+const profile = import.meta.env.DEV || import.meta.env.MODE === 'profile';
 const mix = (a: number,b: number,t: number) => a + (b-a)*t;
 const filmWidth = 3392;
 const filmHeight = 1920;
@@ -179,14 +180,14 @@ type WorldHooks = {
 };
 
 export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLElement, story: HTMLElement, signal: AbortSignal, hooks: WorldHooks) {
-  const startedAt = performance.now();
+  const startedAt = profile ? performance.now() : 0;
   const styles = getComputedStyle(stage);
   const sceneColor = (name: string) => styles.getPropertyValue(`--scene-${name}`).trim();
   const renderer = new WebGLRenderer({canvas, antialias: true, powerPreference: 'high-performance'});
   const scene = new Scene();
   scene.fog = new FogExp2('#101d29', .010);
   renderer.outputColorSpace = SRGBColorSpace;
-  renderer.info.autoReset = false;
+  renderer.info.autoReset = !profile;
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true;
@@ -262,7 +263,8 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
   light.shadow.normalBias = .032;
   light.shadow.bias = -.00022;
   light.shadow.intensity = .70;
-  scene.add(light, light.target, new HemisphereLight('#b1c5da','#787565',1.05));
+  const ambient = new HemisphereLight('#b1c5da','#787565',1.05);
+  scene.add(light, light.target, ambient);
   const bays = [new PointLight('#a4e397',46,13,2), new PointLight('#f5f0dc',74,14,2)];
   bays[0].position.set(10.56,3.2,4.60);
   bays[1].position.set(10.5,3.65,9.5);
@@ -339,6 +341,22 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
   let foliageTask: Promise<void> | undefined;
   let carPaint: MeshPhysicalMaterial | undefined;
   let pavement: MeshStandardMaterial | undefined;
+  const nightFinishes: {
+    material: MeshStandardMaterial;
+    base: Color;
+    finish: Color;
+    emission: number;
+    lift: number;
+  }[] = [];
+  const finishGrades: Record<string, [string, number]> = {
+    'KVolt deep green steel': ['#188752', .12],
+    'KVolt emerald enamel': ['#218857', .08],
+    'Porcelain enamel white': ['#f5f6ef', .13],
+    'Satin pearl soffit': ['#c2c8bc', .21],
+    'Warm white overhead diffuser': ['#fffef8', .35],
+    'Dark fine-grain approach tarmac': ['#747b77', 0],
+    'Honed concrete forecourt': ['#c2c4b9', 0],
+  };
   let ridge: MeshStandardMaterial | undefined;
   let observer: ResizeObserver | undefined;
   let view: IntersectionObserver | undefined;
@@ -413,7 +431,14 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     }
     bays[0].intensity = 12+focus*51;
     bays[1].intensity = 30+focus*60;
-    reflected.intensity = mix(.65, .87, pull);
+    // Blend out of the hero's matched lighting after the circular reveal.
+    const grade = ramp(p, .115, .57);
+    ambient.intensity = 1.05 + .37 * grade;
+    reflected.intensity = mix(.65, .87, pull) + .26 * grade;
+    for (const { material, base, finish, emission, lift } of nightFinishes) {
+      material.color.copy(base).lerp(finish, grade);
+      material.emissiveIntensity = emission + lift * grade;
+    }
     soffitWash.position.set(mix(1.5, -4.8, pull), mix(3.2, 3.95, pull), mix(3.2, 3.8, pull));
     soffitWash.intensity = mix(11, 23, pull);
     soffitWash.distance = mix(7, 10, pull);
@@ -432,7 +457,7 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     if (carPaint) {
       carPaint.roughness = mix(.39, .45, pull);
       carPaint.clearcoatRoughness = mix(.26, .36, pull);
-      carPaint.envMapIntensity = mix(.39, .53, pull);
+      carPaint.envMapIntensity = mix(.39, .53, pull) + .10 * grade;
     }
     if (foliage && wideFoliage) {
       wideFoliage.visible = p >= foliageDetailEnd;
@@ -469,7 +494,7 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     // as soon as the feather clears the farthest corner, including subpixel scroll rounding.
     const coversViewport = radius >= maxRadius - 8;
     stage.dataset.handoff = travel === 0 ? 'film' : coversViewport ? 'world' : 'mask';
-    stage.dataset.revealProgress = progress.toFixed(4);
+    if (profile) stage.dataset.revealProgress = progress.toFixed(4);
     const values = {
       '--reveal-x': `${x}px`, '--reveal-y': `${y}px`,
       '--reveal-radius': `${radius}px`,
@@ -556,8 +581,10 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
         setReveal(revealProgress);
         lastReveal = revealProgress;
       }
-      const progress = p.toFixed(4);
-      if (stage.dataset.worldProgress !== progress) stage.dataset.worldProgress = progress;
+      if (profile) {
+        const progress = p.toFixed(4);
+        if (stage.dataset.worldProgress !== progress) stage.dataset.worldProgress = progress;
+      }
       return;
     }
     lastRendered = poseProgress;
@@ -569,29 +596,33 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     activeWire.material.opacity = energy*.68*pulse;
     activeWire.geometry.setDrawRange(0,Math.max(0,Math.floor(ramp(p,.47,.65)*48))*48);
     tip.material.opacity = energy*.88*ramp(p,.61,.65);
-    renderer.info.reset();
+    if (profile) renderer.info.reset();
     if (composer && renderMode !== 'native') composer.render();
     else renderer.render(scene,camera);
     if (revealChanged) {
       setReveal(revealProgress);
       lastReveal = revealProgress;
     }
-    stage.dataset.worldProgress = p.toFixed(4);
-    stage.dataset.worldFrame = String(++presentedFrames);
-    if (resized || !presented) stage.dataset.renderScale = ratio.toFixed(3);
-    if (stage.dataset.renderMode !== renderMode) {
-      stage.dataset.renderMode = renderMode;
-      stage.dataset.renderSamples = String(renderMode === 'native' ? nativeMultisampling : hdrMultisampling);
+    if (profile) {
+      stage.dataset.worldProgress = p.toFixed(4);
+      stage.dataset.worldFrame = String(++presentedFrames);
+      if (resized || !presented) stage.dataset.renderScale = ratio.toFixed(3);
+      if (stage.dataset.renderMode !== renderMode) {
+        stage.dataset.renderMode = renderMode;
+        stage.dataset.renderSamples = String(renderMode === 'native' ? nativeMultisampling : hdrMultisampling);
+      }
+      const calls = String(renderer.info.render.calls);
+      const triangles = String(renderer.info.render.triangles);
+      if (stage.dataset.drawCalls !== calls) stage.dataset.drawCalls = calls;
+      if (stage.dataset.worldTriangles !== triangles) stage.dataset.worldTriangles = triangles;
     }
-    const calls = String(renderer.info.render.calls);
-    const triangles = String(renderer.info.render.triangles);
-    if (stage.dataset.drawCalls !== calls) stage.dataset.drawCalls = calls;
-    if (stage.dataset.worldTriangles !== triangles) stage.dataset.worldTriangles = triangles;
     if (!presented) {
       presented = true;
-      stage.dataset.worldInitMs = String(Math.round(performance.now() - startedAt));
-      stage.dataset.worldTextures = String(renderer.info.memory.textures);
-      stage.dataset.worldGeometries = String(renderer.info.memory.geometries);
+      if (profile) {
+        stage.dataset.worldInitMs = String(Math.round(performance.now() - startedAt));
+        stage.dataset.worldTextures = String(renderer.info.memory.textures);
+        stage.dataset.worldGeometries = String(renderer.info.memory.geometries);
+      }
       hooks.ready();
     }
   }
@@ -677,11 +708,22 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     composer?.dispose();
     renderer.dispose();
     delete stage.dataset.handoff;
-    delete stage.dataset.revealProgress;
-    delete stage.dataset.renderScale;
-    delete stage.dataset.renderMode;
-    delete stage.dataset.renderSamples;
-    delete stage.dataset.worldFrame;
+    if (profile) {
+      delete stage.dataset.revealProgress;
+      delete stage.dataset.renderScale;
+      delete stage.dataset.renderMode;
+      delete stage.dataset.renderSamples;
+      delete stage.dataset.worldProgress;
+      delete stage.dataset.worldFrame;
+      delete stage.dataset.worldInitMs;
+      delete stage.dataset.worldAssetMs;
+      delete stage.dataset.worldDecodeMs;
+      delete stage.dataset.worldCompileMs;
+      delete stage.dataset.drawCalls;
+      delete stage.dataset.worldTriangles;
+      delete stage.dataset.worldTextures;
+      delete stage.dataset.worldGeometries;
+    }
   }
 
   async function loadStation(path: string) {
@@ -689,11 +731,11 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     const response = await fetch(url, { signal });
     if (!response.ok) throw new Error(`Station asset returned HTTP ${response.status} (${path})`);
     const bytes = await response.arrayBuffer();
-    stage.dataset.worldAssetMs = String(Math.round(performance.now() - startedAt));
+    if (profile) stage.dataset.worldAssetMs = String(Math.round(performance.now() - startedAt));
     if (signal.aborted) throw signal.reason;
-    const startDecode = performance.now();
+    const startDecode = profile ? performance.now() : 0;
     const result = await stationLoader.parseAsync(bytes, url.slice(0, url.lastIndexOf('/') + 1));
-    if (!dead) stage.dataset.worldDecodeMs = String(Math.round(performance.now() - startDecode));
+    if (profile && !dead) stage.dataset.worldDecodeMs = String(Math.round(performance.now() - startDecode));
     return result;
   }
 
@@ -734,7 +776,7 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     const station = await loadStation(compactModel ? 'kvolt-station-mobile.glb' : 'kvolt-station.glb').catch((error) => {
       if (!compactModel || dead) throw error;
       compactModel = false;
-      console.warn('[Kvolt 3D] Mobile model failed; loading the shared model.', error);
+      if (import.meta.env.DEV) console.warn('[Kvolt 3D] Mobile model failed; loading the shared model.', error);
       return loadStation('kvolt-station.glb');
     });
     if (dead) {
@@ -841,6 +883,12 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
             mat.roughness = .29;
             break;
         }
+        const finish = finishGrades[mat.name];
+        if (finish) {
+          const [color, lift] = finish;
+          nightFinishes.push({ material: mat, base: mat.color.clone(),
+            finish: new Color(color), emission: mat.emissiveIntensity, lift });
+        }
         if (mat.envMapIntensity !== 1) reflectionMaterials.push(mat);
       }
     });
@@ -851,12 +899,12 @@ export async function createStationWorld(canvas: HTMLCanvasElement, stage: HTMLE
     reflectionDirty = Boolean(reflectionSource);
     camera.position.copy(entry);
     camera.quaternion.copy(entryRotation);
-    const startCompile = performance.now();
+    const startCompile = profile ? performance.now() : 0;
     if (!contextLost) {
       prepareReflections();
       renderer.compile(scene,camera);
     }
-    stage.dataset.worldCompileMs = String(Math.round(performance.now() - startCompile));
+    if (profile) stage.dataset.worldCompileMs = String(Math.round(performance.now() - startCompile));
     initialized = true;
     current = hooks.progress();
     layoutWidth = stage.clientWidth;

@@ -1,6 +1,6 @@
 import stationRecords from './stations.json';
 
-export type Connector = {
+type Connector = {
   type: string;
   maxKw: number | null;
   current: 'AC' | 'DC' | null;
@@ -40,7 +40,6 @@ export const contact = {
   supportPhoneDisplay: '91215 01455',
   whatsapp: '919121501455',
   supportHours: 'Mon–Sat, 10:00 AM–6:00 PM',
-  stationHours: 'Open 24/7',
   playStoreUrl: 'https://play.google.com/store/apps/details?id=com.kvolt',
   appStoreUrl: null as string | null,
   privacyUrl: null as string | null,
