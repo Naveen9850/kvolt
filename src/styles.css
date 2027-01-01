@@ -250,7 +250,13 @@ main:focus, .hero-title:focus { outline: none; }
   .film-world :is(video, img) { object-position: 95% 28%; }
 }
 
-.hero[data-portrait-film] .film-world :is(video, img) { object-position: 50% 50%; }
+.hero[data-portrait-film] .film-world :is(video, img) {
+  /* Keep the original 480 × 864 crop used by the WebGL camera and reveal. */
+  top: 50%;
+  min-height: 180vw;
+  translate: 0 -50%;
+  object-position: 50% 50%;
+}
 
 @media (max-width: 650px) and (orientation: portrait) {
   :root { --gutter: clamp(17px, 6vw, 37px); --header-height: 52px; }

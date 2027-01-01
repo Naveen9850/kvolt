@@ -8,6 +8,10 @@ import { contact, mailHref, telHref, whatsappHref } from './stationData';
 const appUrl = contact.playStoreUrl;
 const media = (file: string) => `${import.meta.env.BASE_URL}media/${file}`;
 const mark = media('kvolt-mark.webp');
+const heroVideo = media('KVolt_Hero_Web_1080p_No_Logo.mp4');
+const heroStill = media('KVolt_Hero_Transition_No_Logo.webp');
+const heroWidth = 1920;
+const heroHeight = 1080;
 
 function Arrow({ up = false }: { up?: boolean }) {
   return (
@@ -48,19 +52,9 @@ function ThemeToggle() {
 
 export function App() {
   const storyRef = useRef<HTMLDivElement>(null);
-  // Select once so a resize cannot reload the video during the intro.
-  const [film] = useState(() => {
-    if (window.matchMedia('(max-width: 820px) and (orientation: portrait)').matches) {
-      return { video: 'station-buildup-mobile.mp4', still: 'station-buildup-mobile-final.webp', width: 480, height: 864, portrait: true };
-    }
-    if (window.matchMedia('(min-width: 1024px)').matches) {
-      return { video: 'station-buildup_2x_upscaled_2x_upscaled.mp4', still: 'station-intro-final-4x.webp', width: 3392, height: 1920, portrait: false };
-    }
-    return { video: 'station-intro.mp4?v=2x', still: 'station-intro-final.webp?v=2x', width: 1696, height: 960, portrait: false };
-  });
-  const { video, still, width, height } = film;
+  const [portraitIntro] = useState(() => matchMedia('(max-width: 820px) and (orientation: portrait)').matches);
   const [desktopIntro] = useState(() => !matchMedia('(max-width: 820px)').matches);
-  const { phase, videoRef, skip } = useIntro(film.portrait ? .5 : 1.085);
+  const { phase, videoRef, skip } = useIntro(portraitIntro ? .5 : 1.085);
   const ready = phase === 'hold' || phase === 'still';
   const worldEnabled = ready || (phase === 'playing' && desktopIntro);
 
@@ -84,17 +78,17 @@ export function App() {
       </header>
       <main id="main" tabIndex={-1}>
         <div ref={storyRef} className="station-story" data-world-open={ready ? "true" : undefined}>
-          <section className="hero" data-portrait-film={film.portrait ? "" : undefined} aria-label="Kvolt EV charging network">
+          <section className="hero" data-portrait-film={portraitIntro ? "" : undefined} aria-label="Kvolt EV charging network">
             <div className="film-world">
               {(phase === 'still' || phase === 'logo') && (
-                <img src={media(still)} alt="An EV parked under the illuminated Kvolt canopy" width={width} height={height} fetchPriority="high" />
+                <img src={heroStill} alt="An EV parked under the illuminated Kvolt canopy" width={heroWidth} height={heroHeight} fetchPriority="high" />
               )}
               {phase !== 'still' && (
                 <video
                   ref={videoRef}
-                  src={media(video)}
-                  width={width}
-                  height={height}
+                  src={heroVideo}
+                  width={heroWidth}
+                  height={heroHeight}
                   preload="auto"
                   muted
                   playsInline
